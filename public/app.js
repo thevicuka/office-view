@@ -5116,13 +5116,16 @@
   }
   /* each video sender gets min(700 kbps, 2.4 Mbps shared across everyone else in the call), so a 6-person room stays under about 2.4 Mbps up */
   const videoCap = () => Math.round(Math.min(700000, 2400000 / Math.max(1, myMeeting().length - 1)))
+  /* a shared screen goes to every other person separately, so it shares one upload budget too: 1.5 Mbps each up to 3 viewers, ~400 kbps each at 11 people */
+  const screenCap = () =>
+    Math.round(Math.max(150000, Math.min(1500000, 4000000 / Math.max(1, myMeeting().length - 1))))
   function capSenders(pc) {
     pc.getTransceivers().forEach((t, i) => {
       try {
         const k = t.receiver.track.kind,
           p = t.sender.getParameters()
         if (!p.encodings || !p.encodings.length) p.encodings = [{}]
-        p.encodings[0].maxBitrate = i === SCR ? 1500000 : k === 'video' ? videoCap() : 48000
+        p.encodings[0].maxBitrate = i === SCR ? screenCap() : k === 'video' ? videoCap() : 48000
         if (k === 'audio') {
           p.encodings[0].priority = 'high'
           p.encodings[0].networkPriority = 'high'
