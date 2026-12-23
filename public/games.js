@@ -2184,6 +2184,14 @@ const Games = (() => {
     playing(type) {
       return !!(status[type] && status[type].playing)
     },
+    /** Is the table's voice call open (someone seated, or a race lobby gathering)? */
+    voice(type) {
+      return !!(status[type] && status[type].voice)
+    },
+    /** Seated people at a table (never the computer): they talk freely, the crowd listens. */
+    seated(type) {
+      return (status[type] && status[type].ids) || []
+    },
     /** The office tells the open game whether your mic is on, so its own mic button matches the bar's. */
     micState(on) {
       if (micOn === !!on) return
@@ -2210,7 +2218,13 @@ const Games = (() => {
           if (m.reason !== 'far') api.toast('You walked away from the table')
         }
       } // "far": the server's own hint is already on screen
-      else if (m.t === 'tablestatus') status[m.game] = { playing: m.playing, names: m.names }
+      else if (m.t === 'tablestatus')
+        status[m.game] = {
+          playing: m.playing,
+          names: m.names,
+          voice: m.voice === undefined ? m.playing : !!m.voice,
+          ids: m.ids || [],
+        }
     },
     /** "Playing: Ann vs Bo" over a table that is in use, for everyone. Called with the world transform active. */
     drawBadges(c, now, k = 1) {

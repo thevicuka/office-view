@@ -26,7 +26,12 @@ export interface GameModule<S> {
   active(s: S): boolean
   snapshot(s: S): GameState
   /** Optional: who shows as playing over the table on the map. Default: both table tennis seats. */
-  status?(s: S): { playing: boolean; names: string[] | null }
+  status?(s: S): {
+    playing: boolean
+    names: string[] | null
+    voice?: boolean
+    ids?: number[] | null
+  }
   /** False: players are not held at the table during a match (table tennis holds them at its ends). */
   hold?: boolean
 }
