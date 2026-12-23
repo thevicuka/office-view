@@ -3303,88 +3303,168 @@
       }
     })
     const order = []
-    here
-      .sort((a, b) => (a.id === myId ? -1 : b.id === myId ? 1 : a.id - b.id))
-      .forEach(q => {
-        if (!ids.has(q.id)) return
-        let t = tiles.get(q.id)
-        if (!t) {
-          const el = document.createElement('div')
-          el.className = 'tile'
-          el.innerHTML =
-            '<video autoplay playsinline muted></video><div class="ph"><img alt=""></div><div class="nm"><span></span></div><div class="tile-top">' +
-            (q.id === myId ? '' : '<input class="vol" type="range" min="0" max="100" step="5">') +
-            '<button class="mute-btn hidden" type="button">Mute</button></div>'
-          /* one row: volume on the left, Mute on the right, so they can never overlap */ $(
-            'tiles'
-          ).appendChild(el)
-          t = {
-            el,
-            v: el.querySelector('video'),
-            img: el.querySelector('img'),
-            nm: el.querySelector('.nm'),
-            mb: el.querySelector('.mute-btn'),
-            vol: el.querySelector('.vol'),
-          }
-          t.mb.onclick = e => {
-            e.stopPropagation()
-            send({ t: 'mute', id: q.id })
-          }
-          if (t.vol) {
-            t.vol.value = Math.round(volFor(q.id) * 100)
-            t.vol.setAttribute('aria-label', `Volume for ${q.name}`)
-            ;['pointerdown', 'click', 'keydown'].forEach(ev =>
-              t.vol.addEventListener(ev, e => e.stopPropagation())
-            )
-            t.vol.oninput = () => {
-              const v = +t.vol.value,
-                who = players.get(q.id)
-              if (who) store.set(volKey(who), v)
-              t.vol.style.setProperty('--v', v + '%')
-              applyVol(q.id)
-            }
-            t.vol.style.setProperty('--v', t.vol.value + '%')
-          }
-          if (q.id === myId) {
-            t.v.muted = true
-            t.v.classList.add('mirror')
-          }
-          tiles.set(q.id, t)
+    tileSeq(here.filter(q => ids.has(q.id))).forEach(q => {
+      if (!ids.has(q.id)) return
+      let t = tiles.get(q.id)
+      if (!t) {
+        const el = document.createElement('div')
+        el.className = 'tile'
+        el.addEventListener('animationend', () => el.classList.add('settled'), {
+          once: true,
+        }) /* moving a settled tile (someone starts talking) must not replay its pop-in */
+        el.innerHTML =
+          '<video autoplay playsinline muted></video><div class="ph"><img alt=""></div><div class="nm"><span></span></div><div class="tile-top">' +
+          (q.id === myId ? '' : '<input class="vol" type="range" min="0" max="100" step="5">') +
+          '<button class="mute-btn hidden" type="button">Mute</button></div>'
+        /* one row: volume on the left, Mute on the right, so they can never overlap */ $(
+          'tiles'
+        ).appendChild(el)
+        t = {
+          el,
+          v: el.querySelector('video'),
+          img: el.querySelector('img'),
+          nm: el.querySelector('.nm'),
+          mb: el.querySelector('.mute-btn'),
+          vol: el.querySelector('.vol'),
         }
-        const isMe = q.id === myId,
-          stream = isMe
-            ? media.video
-              ? new MediaStream([media.video])
-              : null
-            : pcs.get(q.id)?.stream
-        if (isMe) {
-          if (t.v.srcObject?.getVideoTracks?.()[0] !== media.video) t.v.srcObject = stream
-        } else if (stream && t.v.srcObject !== stream) t.v.srcObject = stream
-        const camOn = isMe ? !!media.video : q.cam
-        t.v.style.display = camOn ? '' : 'none'
-        t.el.querySelector('.ph').style.display = camOn ? 'none' : ''
-        const ps = portrait(q)
-        if (t.ps !== ps) {
-          t.ps = ps
-          t.img.src = ps
+        t.mb.onclick = e => {
+          e.stopPropagation()
+          send({ t: 'mute', id: q.id })
         }
-        const muted = isMe ? !media.audio : !q.mic
-        const nk = (muted ? 'm' : 'u') + (isMe ? 'You' : q.name)
-        if (t.nk !== nk) {
-          t.nk = nk
-          t.nm.className = 'nm' + (muted ? ' muted' : '')
-          t.nm.innerHTML =
-            icon(muted ? 'micOff' : 'mic', 13) + `<span>${esc(isMe ? 'You' : q.name)}</span>`
+        if (t.vol) {
+          t.vol.value = Math.round(volFor(q.id) * 100)
+          t.vol.setAttribute('aria-label', `Volume for ${q.name}`)
+          ;['pointerdown', 'click', 'keydown'].forEach(ev =>
+            t.vol.addEventListener(ev, e => e.stopPropagation())
+          )
+          t.vol.oninput = () => {
+            const v = +t.vol.value,
+              who = players.get(q.id)
+            if (who) store.set(volKey(who), v)
+            t.vol.style.setProperty('--v', v + '%')
+            applyVol(q.id)
+          }
+          t.vol.style.setProperty('--v', t.vol.value + '%')
         }
-        t.mb.classList.toggle('hidden', !(canMute && !isMe && q.mic))
-        t.mb.setAttribute('aria-label', `Mute ${q.name}`)
-        order.push(t.el)
-      })
+        if (q.id === myId) {
+          t.v.muted = true
+          t.v.classList.add('mirror')
+        }
+        tiles.set(q.id, t)
+      }
+      const isMe = q.id === myId,
+        stream = isMe
+          ? media.video
+            ? new MediaStream([media.video])
+            : null
+          : pcs.get(q.id)?.stream
+      if (isMe) {
+        if (t.v.srcObject?.getVideoTracks?.()[0] !== media.video) t.v.srcObject = stream
+      } else if (stream && t.v.srcObject !== stream) t.v.srcObject = stream
+      const camOn = isMe ? !!media.video : q.cam
+      t.v.style.display = camOn ? '' : 'none'
+      t.el.querySelector('.ph').style.display = camOn ? 'none' : ''
+      const ps = portrait(q)
+      if (t.ps !== ps) {
+        t.ps = ps
+        t.img.src = ps
+      }
+      const muted = isMe ? !media.audio : !q.mic
+      const nk = (muted ? 'm' : 'u') + (isMe ? 'You' : q.name)
+      if (t.nk !== nk) {
+        t.nk = nk
+        t.nm.className = 'nm' + (muted ? ' muted' : '')
+        t.nm.innerHTML =
+          icon(muted ? 'micOff' : 'mic', 13) + `<span>${esc(isMe ? 'You' : q.name)}</span>`
+      }
+      t.mb.classList.toggle('hidden', !(canMute && !isMe && q.mic))
+      t.mb.setAttribute('aria-label', `Mute ${q.name}`)
+      order.push(t.el)
+    })
     /* only touch the DOM when the order really changed: re-appending a node replays its pop-in animation, which made the tiles flash every refresh */
+    placeTiles(order)
+    layTiles()
+  }
+  /* desktop strip: tiles wrap into even rows centred under the top bar, never wider than the window; at most two rows show and any more scroll inside the strip. You stay first, anyone sharing a screen comes next, and whoever starts talking moves into the first row (public/tilegrid.js) */
+  let tileOrder = [],
+    tileCols = 0,
+    tilePromAt = 0
+  const talkRun = new Map()
+  const topStrip = () => {
+    const b = $('tiles')
+    return (
+      !PHONE &&
+      !b.classList.contains('side') &&
+      !b.classList.contains('hidden') &&
+      !b.classList.contains('collapsed')
+    )
+  }
+  function tileSeq(here) {
+    const ids = new Set(here.map(q => q.id)),
+      byId = new Map(here.map(q => [q.id, q]))
+    tileOrder = tileOrder.filter(id => ids.has(id) && id !== myId)
+    here
+      .filter(q => q.id !== myId)
+      .sort((a, b) => a.id - b.id)
+      .forEach(q => {
+        if (!tileOrder.includes(q.id)) tileOrder.push(q.id)
+      })
+    const scr = tileOrder.filter(id => byId.get(id)?.scr)
+    if (scr.length) tileOrder = scr.concat(tileOrder.filter(id => !byId.get(id)?.scr))
+    return (ids.has(myId) ? [byId.get(myId)] : []).concat(tileOrder.map(id => byId.get(id)))
+  }
+  /* only touch the DOM when the order really changed */
+  function placeTiles(order) {
     const box = $('tiles')
     if (box.children.length !== order.length || order.some((el, i) => box.children[i] !== el))
       order.forEach(el => box.appendChild(el))
   }
+  function layTiles() {
+    const box = $('tiles'),
+      n = box.children.length
+    if (!topStrip() || !n) {
+      tileCols = 0
+      ;['--tw', '--th', '--tbw', '--tbh'].forEach(k => box.style.removeProperty(k))
+      return
+    }
+    /* keep clear of the Hide video button on both sides so the strip stays centred */
+    const host = box.offsetParent || box.parentElement,
+      tg = $('tilesToggle'),
+      edge = tg && !tg.classList.contains('hidden') ? tg.offsetLeft + tg.offsetWidth + 12 : 20
+    const G = TileGrid.GAP,
+      P = 8,
+      avail = Math.max(260, host.clientWidth - 2 * edge - P),
+      { cols: per, rows, w, h } = TileGrid.grid(n, avail),
+      scroll = rows > 2
+    tileCols = per
+    box.style.setProperty('--tw', w + 'px')
+    box.style.setProperty('--th', h + 'px')
+    box.style.setProperty('--tbw', per * w + (per - 1) * G + P + (scroll ? 10 : 0) + 'px')
+    /* a peek of the third row shows there is more to scroll */
+    box.style.setProperty('--tbh', 2 * h + G + P + (scroll ? Math.round(h * 0.28) : 0) + 'px')
+  }
+  function tilePromote() {
+    if (!topStrip() || tileCols < 2) return
+    const now = performance.now()
+    if (now - tilePromAt < 1500) return
+    const next = TileGrid.promote(
+      tileOrder,
+      tileCols,
+      id => (talkRun.get(id) || 0) >= 8,
+      id => speakAt.get(id),
+      id => !!players.get(id)?.scr
+    )
+    if (!next) return
+    tileOrder = next
+    tilePromAt = now
+    placeTiles(
+      [myId]
+        .concat(tileOrder)
+        .map(i => tiles.get(i)?.el)
+        .filter(Boolean)
+    )
+  }
+  addEventListener('resize', () => layTiles())
 
   // ---- shared screen: one stage under the video strip; everyone in the meeting sees it ----
   let stageId = 0,
@@ -5046,12 +5126,17 @@
       const t = tiles.get(id)
       if (t) t.el.classList.toggle('speaking', mx > 9)
       if (mx > 9) speakAt.set(id, performance.now())
+      talkRun.set(
+        id,
+        mx > 9 ? (talkRun.get(id) || 0) + 1 : Math.max(0, (talkRun.get(id) || 0) - 0.25)
+      )
       if (id === myId) {
         mine = true
         micLvl(Math.min(1, mx / 90))
       }
     })
     if (!mine) micLvl(0)
+    tilePromote()
   }, 80) /* the mic button fills with your own level: what the others hear */
   /* iPhones only let sound start from a real tap (touchend/click, not pointerdown), so every kind of tap retries playback of everyone's voice */
   const unlockAudio = () => {
@@ -6348,6 +6433,9 @@
 
   if (testAs)
     window.__vo = {
+      tileIds: () =>
+        [...$('tiles').children].map(el => [...tiles].find(([, t]) => t.el === el)?.[0]),
+      talk: id => talkRun.set(id, 20),
       map: () => officeMap && officeMap.state(),
       mapTap: (x, y) => officeMap && officeMap.hit(x, y),
       mapPos: id => officeMap && officeMap.screenPos(id),

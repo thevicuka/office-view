@@ -8,6 +8,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 const pageGlobals = Object.fromEntries(
   [
     'OfficeDevice',
+    'TileGrid',
     'AV',
     'ICON',
     'icon',
@@ -61,7 +62,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['public/device.js'],
+    files: ['public/device.js', 'public/tilegrid.js'],
     // Also loaded by the tests through module.exports.
     languageOptions: { globals: { module: 'readonly' } },
   },
