@@ -353,6 +353,35 @@ body.phone .stage-btn {
 .person .ico .mute-btn {
   margin-right: 4px;
 }
+/* desktop strip wraps into rows (sizes come from layTiles in app.js); phones and the game side strip keep their own layouts */
+body:not(.phone) #tiles:not(.side) {
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  max-width: none;
+  width: var(--tbw, auto);
+  max-height: var(--tbh, none);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+body:not(.phone) #tiles:not(.side) .tile {
+  width: var(--tw, 176px);
+  height: var(--th, 110px);
+}
+body:not(.phone) #tiles:not(.side) .tile .ph {
+  place-items: start center;
+  padding-top: calc(var(--th, 110px) * 0.08);
+}
+body:not(.phone) #tiles:not(.side) .tile .ph img {
+  width: min(78px, calc(var(--th, 110px) * 0.58));
+  height: min(78px, calc(var(--th, 110px) * 0.58));
+  margin-top: 0;
+}
+.tile.settled {
+  animation: none;
+}
 @keyframes pop {
   from {
     opacity: 0;
