@@ -1019,13 +1019,12 @@
         return
       } /* the same session: nothing to tear down, nobody rejoins */
       outbox.length = 0
-      if (myId || same)
-        send({
-          t: 'profile',
-          mic: !!media.audio,
-          cam: !!media.video,
-          scr: !!media.screen,
-        }) /* the server forgot them (and a running screen share), or this is a reloaded page whose mic is off now */
+      send({
+        t: 'profile',
+        mic: !!media.audio,
+        cam: !!media.video,
+        scr: !!media.screen,
+      }) /* the server forgot them (and a running screen share), or this is a reloaded or new page whose mic is off now (a new tab within the 45 s grace resumed a mic that was on, which also held a game talk slot) */
       if (same && !myId)
         m.players.forEach(q => {
           if (q.id !== m.id) send({ t: 'signal', to: q.id, data: { bye: true } })
@@ -1277,6 +1276,10 @@
     } else if (m.t === 'recgo') startRecorder(m)
     else if (m.t === 'recend') Recorder.stop(m.part)
     else if (m.t === 'game' || m.t === 'gameclosed' || m.t === 'tablestatus') Games.onMsg(m)
+    else if (m.t === 'talkfull') {
+      if (media.audio) toggleMedia('audio')
+      talkFull()
+    } /* the server holds the talker limit too (two taps at once) */
   }
 
   // ---- camera & input ------------------------------------------------------
@@ -3095,9 +3098,10 @@
     )
   }
   function tableCall(ps, grp) {
-    const all = new Set()
+    const all = new Set(),
+      anchors = []
     ZONES.forEach(z => {
-      if (!Games.playing(z.t)) {
+      if (!Games.voice(z.t)) {
         z.ids = new Set()
         return
       }
@@ -3109,7 +3113,7 @@
       )
       z.ids = new Set(zone.map(q => q.id))
       if (zone.length < 2) return
-      zone.forEach(q => all.add(q.id))
+      anchors.push(zone[0].id)
       const g = grp.get(zone[0].id)
       zone.slice(1).forEach(q => {
         const o = grp.get(q.id)
@@ -3120,9 +3124,53 @@
           })
       })
     })
+    /* anyone chained into a game call by standing close to its crowd is in that call too, so the game rules (listeners, talker limit, voice only) hold for all of them */
+    anchors.forEach(id => grp.get(id).forEach(m => all.add(m.id)))
     ttIn = all
   }
   const inTableCall = () => ttIn.has(myId) && ttIn.size > 1
+  /* Game voice for a crowd (13+ people round the games: a big all-to-all call would fall over). Calls are mesh, so around a
+     game only the players and up to TALKERS others send their voice; everyone else listens and sends nothing. Game calls are voice
+     only, and two people who both send nothing never open a connection, so 20 listeners cost each player 20 small audio streams,
+     not a 20-way video call. The server holds the same talker limit (office.ts GAME_TALKERS). */
+  const TALKERS = 4,
+    SEND_HOLD = 20000 /* a connection stays up this long after someone mutes, so tap-to-talk does not reconnect every time */
+  const gamePlayers = () => {
+    const s = new Set()
+    ZONES.forEach(z => {
+      if (Games.voice(z.t)) Games.seated(z.t).forEach(id => s.add(id))
+    })
+    return s
+  } /* players of either game: with both games on, the two crowds can chain into one call */
+  const amPlayer = () => ZONES.some(z => Games.seated(z.t).includes(myId) && Games.voice(z.t))
+  const crowdTalkers = () => {
+    const pl = gamePlayers()
+    return [...players.values()].filter(
+      q => q.id !== myId && ttIn.has(q.id) && q.mic && !pl.has(q.id)
+    ).length
+  }
+  const sentAt = new Map() /* id -> last time that person was sending (mic, camera or screen) */
+  const sends = q => !!(q && (q.mic || q.cam || q.scr))
+  /* where the crowd rule applies: a game call, or anywhere in a room with a game (between races the crowd is still standing there) */
+  const crowdRule = () => inTableCall() || ZONES.some(z => z.room === myRoom)
+  function needsLink(q, now) {
+    if (!crowdRule()) return true
+    const pl = gamePlayers()
+    if (pl.has(myId) || pl.has(q.id)) return true
+    if (media.audio || media.video || media.screen || now - (sentAt.get(myId) || 0) < SEND_HOLD)
+      return true
+    return (
+      sends(q) ||
+      now - (sentAt.get(q.id) || 0) < SEND_HOLD ||
+      (pcs.get(q.id) && pcs.get(q.id).pc.connectionState === 'connecting')
+    )
+  }
+  function talkFull() {
+    toast(`${TALKERS} people are already talking. Try again in a moment.`, {
+      icon: 'micOff',
+      key: 'talkfull',
+    })
+  }
   let ttMic = false // the mic came on once for this table call; muting after that sticks until you leave
   function myMeeting() {
     // everyone I'm in a meeting with, including me
@@ -3145,10 +3193,12 @@
     if (key === meet.ids.join(',') && priv === meet.priv) return
     if (inTableCall()) {
       if (!ttMic) {
-        ttMic = true
-        if (!media.audio) toggleMedia('audio')
+        ttMic = true /* players join talking; the crowd joins as listeners and taps the mic to talk. Game calls are voice only */
+        if (media.video) toggleMedia('video')
+        if (!amPlayer() && media.audio)
+          toggleMedia('audio') /* players: syncPeers turns their mic on */
       }
-    } else ttMic = false /* table call: you join talking, so cheers reach everyone */
+    } else ttMic = false
     const prev = meet
     meet = { ids, priv }
     ui()
@@ -3158,6 +3208,14 @@
     if (priv || prev.priv) return // rooms already announce themselves
     const others = now.filter(q => q.id !== myId),
       fresh = others.filter(q => !prev.ids.includes(q.id)).map(q => `<b>${esc(q.name)}</b>`)
+    if (inTableCall()) {
+      if (prev.ids.length <= 1 && others.length)
+        toast(
+          amPlayer() ? 'Game call: everyone round the table hears you' : 'Listening to the game',
+          { tone: 'success', icon: 'headphones', key: 'gamecall' }
+        )
+      return
+    } /* a crowd comes and goes: no toast per person */
     if (prev.ids.length <= 1 && others.length)
       toast(`Call with ${fresh.join(', ')}`, { tone: 'success', icon: 'headphones' })
     else if (fresh.length)
@@ -3232,7 +3290,7 @@
       ![...$('actGroup').children].some(b => !b.classList.contains('hidden'))
     )
     if (menuOpen) refreshMenu()
-    renderTiles(myMeeting())
+    renderTiles(tileFolk())
     renderStage(myMeeting())
     if (PHONE) renderPhone()
     if (panel === 'people') renderPeople()
@@ -3250,6 +3308,13 @@
     $('btnDesk').dataset.a = mineD ? 'unclaim' : 'claim'
   }
 
+  /* a game crowd shows tiles only for the players and whoever is talking (and you), not 20 listeners */
+  function tileFolk() {
+    const here = myMeeting()
+    if (!inTableCall()) return here
+    const pl = gamePlayers()
+    return here.filter(q => q.id === myId || pl.has(q.id) || q.mic)
+  }
   const tilesLift = () => {
     const t = $('tiles')
     return t && t.offsetHeight ? (t.offsetHeight + 40) / 2 / cam.z : 0
@@ -4596,6 +4661,14 @@
         unmeter(myId)
       }
     } else {
+      if (kind === 'video' && inTableCall()) {
+        toast('Game calls are voice only', { icon: 'camOff', key: 'gamecam' })
+        return
+      }
+      if (kind === 'audio' && inTableCall() && !amPlayer() && crowdTalkers() >= TALKERS) {
+        talkFull()
+        return
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
         toast('Camera needs HTTPS', '#ff5d73')
         return
@@ -4610,8 +4683,13 @@
         return
       }
     }
+    if (media.audio || media.video) sentAt.set(myId, Date.now())
+    pcs.forEach(({ pc }) => {
+      if (pc.connectionState === 'connected') capSenders(pc)
+    })
     send({ t: 'profile', mic: !!media.audio, cam: !!media.video })
     renderUI()
+    syncPeers()
   }
   function setSenderTrack(kind, track) {
     pcs.forEach(({ pc }) =>
@@ -5116,13 +5194,15 @@
   }
   /* each video sender gets min(700 kbps, 2.4 Mbps shared across everyone else in the call), so a 6-person room stays under about 2.4 Mbps up */
   const videoCap = () => Math.round(Math.min(700000, 2400000 / Math.max(1, myMeeting().length - 1)))
+  /* game voice: players 32 kbps, a talking spectator 24 kbps (speech stays clear; a player sends to the whole crowd) */
+  const audioCap = () => (!inTableCall() ? 48000 : amPlayer() ? 32000 : 24000)
   function capSenders(pc) {
     pc.getTransceivers().forEach((t, i) => {
       try {
         const k = t.receiver.track.kind,
           p = t.sender.getParameters()
         if (!p.encodings || !p.encodings.length) p.encodings = [{}]
-        p.encodings[0].maxBitrate = i === SCR ? 1500000 : k === 'video' ? videoCap() : 48000
+        p.encodings[0].maxBitrate = i === SCR ? 1500000 : k === 'video' ? videoCap() : audioCap()
         if (k === 'audio') {
           p.encodings[0].priority = 'high'
           p.encodings[0].networkPriority = 'high'
@@ -5315,8 +5395,14 @@
   // (easy to hit when walking through a door), which used to leave a dead "connecting" peer forever.
   // BOUNDED: the lower id re-offers at most 5 times per person (one try every >=7 s), counter resets once connected or when either leaves the room.
   const tries = new Map()
+  let wasPlayer = false /* taking a seat at a game turns your mic on once (players talk while they play) */
   function syncPeers() {
     if (!myId) return
+    {
+      const pl = inTableCall() && amPlayer()
+      if (pl && !wasPlayer && !media.audio && !companion) toggleMedia('audio')
+      wasPlayer = pl
+    }
     if (companion) {
       ;[...pcs.keys()].forEach(id => closePeer(id, false))
       return
@@ -5327,6 +5413,18 @@
         .filter(q => q.id !== myId)
         .map(q => q.id)
     )
+    /* game crowd: two people who both send nothing need no link */
+    {
+      const wall = Date.now()
+      players.forEach(q => {
+        if (q.id !== myId && sends(q)) sentAt.set(q.id, wall)
+      })
+      if (media.audio || media.video || media.screen) sentAt.set(myId, wall)
+      ;[...want].forEach(id => {
+        const q = players.get(id)
+        if (q && !needsLink(q, wall)) want.delete(id)
+      })
+    }
     const now = performance.now()
     want.forEach(id => {
       const pr = pcs.get(id)
@@ -6393,6 +6491,16 @@
       sw: () => !!swReg,
       inCall: () => phoneInCall(),
       meeting: () => myMeeting().map(q => q.name),
+      pcMap: () => pcs,
+      mic: () => !!media.audio,
+      tableCall: () => inTableCall(),
+      gamePlayers: () => [...gamePlayers()],
+      talkers: () => {
+        const pl = gamePlayers()
+        return [...players.values()]
+          .filter(q => q.id !== myId && ttIn.has(q.id) && q.mic && !pl.has(q.id))
+          .map(q => q.name)
+      },
     } // local test hook (only with ?as=, which needs TEST_MODE on the server)
   requestAnimationFrame(frame)
   if (PHONE) {

@@ -78,7 +78,9 @@ import {
   chatGraceFromEnv,
   GAME_OPEN_TILES,
   GAME_STAY_TILES,
+  GAME_TALKERS,
   GAME_TICK_MS,
+  GAME_ZONE_TILES,
   GO_WINDOW_MS,
   GRACE_MS,
   graceFromEnv,
@@ -398,7 +400,16 @@ export const createOffice = (
     const t = tables.get(game)
     if (t?.mod.status) return { t: 'tablestatus', game, ...t.mod.status(t.state) }
     const playing = st.phase !== 'waiting' && st.seats[0] !== null && st.seats[1] !== null
-    return { t: 'tablestatus', game, playing, names: playing ? [st.names[0], st.names[1]] : null }
+    // the voice call opens as soon as a person takes a paddle (against a person or the computer), like the race lobby
+    const ids = st.seats.filter((id): id is number => id !== null && id > 0)
+    return {
+      t: 'tablestatus',
+      game,
+      playing,
+      names: playing ? [st.names[0], st.names[1]] : null,
+      voice: ids.length > 0,
+      ids,
+    }
   }
   const publishStatus = (game: string, st: GameState) => {
     const msg = statusOf(game, st)
@@ -421,6 +432,31 @@ export const createOffice = (
   const leaveAllGames = (id: number) => [...tables.keys()].forEach(g => closeGame(id, g))
   const watching = (id: number): string | undefined =>
     [...tables].find(([, t]) => t.watchers.has(id))?.[0]
+  /** Game voice: while a table's call is open, the crowd around it (same room, within its zone) joins as
+   * listeners. A listener sends nothing; at most GAME_TALKERS of them may switch their mic on at once, so a
+   * 20-person crowd stays a few voices instead of a 20-way call. Players always may talk. */
+  const talkRoom = (p: Player): { game: string; n: number } | null => {
+    // players of any game talk freely: with both games on, the two crowds can be one call
+    const open = [...tables].map(([game, t]) => ({
+      game,
+      st: statusOf(game, t.mod.snapshot(t.state)) as Extract<ServerMessage, { t: 'tablestatus' }>,
+    }))
+    const seated = new Set(open.flatMap(o => (o.st.voice ? o.st.ids || [] : [])))
+    if (seated.has(p.id)) return null
+    for (const { game, st } of open) {
+      if (!st.voice) continue
+      const o = tableBox(game)
+      if (!o) continue
+      const room = roomAt((o.x + o.w / 2) * tile, (o.y + o.h / 2) * tile)
+      const inZone = (q: Player) => roomAt(q.x, q.y) === room && tilesFrom(q, o) < GAME_ZONE_TILES
+      if (!inZone(p)) continue
+      const n = [...players.values()].filter(
+        q => q.id !== p.id && q.mic && !seated.has(q.id) && inZone(q)
+      ).length
+      return { game, n }
+    }
+    return null
+  }
 
   const isAdmin = (p: Player): boolean => {
     const account = accounts.findById(accountIds.get(p) ?? 0)
@@ -2294,7 +2330,12 @@ export const createOffice = (
           me.sit = s
         }
         if (m.status !== undefined) me.status = clip(m.status, 40)
-        if (m.mic !== undefined) me.mic = !!m.mic
+        if (m.mic === true && !me.mic) {
+          const crowd = talkRoom(me)
+          if (crowd && crowd.n >= GAME_TALKERS)
+            send(ws, { t: 'talkfull', game: crowd.game, n: crowd.n })
+          else me.mic = true
+        } else if (m.mic !== undefined) me.mic = !!m.mic
         if (m.cam !== undefined) me.cam = !!m.cam
         if (m.scr !== undefined) me.scr = !!m.scr
         if (m.pcall === false && me.phone)

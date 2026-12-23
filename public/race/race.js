@@ -2068,9 +2068,8 @@ const AvenueRush = (() => {
           const dot = el('i')
           dot.style.background = paintOf(c)
           li.append(
-            el('span', 'rr-pl', ord(i + 1)),
             dot,
-            el('span', 'rr-nm', c.id === myId() ? 'You' : c.name),
+            el('span', 'rr-nm', standing(c, i)),
             el(
               'span',
               'rr-tm',
@@ -2616,7 +2615,7 @@ const AvenueRush = (() => {
           hud.flag.innerHTML = `<b>${ord(place)}</b><span>${fmt(t)}</span>`
         }
       }
-      paintWatch(ordered, racing && !myCar)
+      paintWatch(ordered, racing, !myCar)
       hud.vig.style.opacity = (me.boosting && racing ? 0.9 : 0) + me.scrape * 0.4
       // a small place chip over each rival ahead of the camera
       const v3 = new THREE.Vector3(),
@@ -2668,26 +2667,41 @@ const AvenueRush = (() => {
     }
 
     // spectators: a live standings strip; tap a racer to follow them, tap again to go back to the leader
-    function paintWatch(ordered, show) {
+    // the leaderboard: first name with place, "Sam (1st)", for racers under their big place number and for the crowd
+    function paintWatch(ordered, show, watcher) {
       hud.watch.hidden = !show
       if (!show) return
-      const key = JSON.stringify([ordered.map(r => r.key), follow])
+      const key = JSON.stringify([ordered.map(r => r.key + ':' + r.name), follow, watcher])
       if (hud.watch._k === key) return
       hud.watch._k = key
       hud.watch.replaceChildren()
+      hud.watch.classList.toggle('racer', !watcher)
       ordered.forEach((r, i) => {
-        const b = el('button', 'rr-w' + (follow === r.key || (!follow && i === 0) ? ' on' : '')),
+        const b = el(
+            watcher ? 'button' : 'div',
+            'rr-w' +
+              (watcher
+                ? follow === r.key || (!follow && i === 0)
+                  ? ' on'
+                  : ''
+                : r.id && r.id === myId()
+                  ? ' me'
+                  : '')
+          ),
           dot = el('i')
         dot.style.background = paintOf(r)
-        b.append(el('span', 'rr-pl', String(i + 1)), dot, el('span', '', r.name || ''))
-        b.onclick = e => {
-          e.stopPropagation()
-          follow = follow === r.key ? null : r.key
-          hud.watch._k = null
-        }
+        b.append(dot, el('span', '', standing(r, i)))
+        if (watcher)
+          b.onclick = e => {
+            e.stopPropagation()
+            follow = follow === r.key ? null : r.key
+            hud.watch._k = null
+          }
         hud.watch.append(b)
       })
     }
+    const standing = (c, i) =>
+      `${c.name || 'Player'} (${ord(i + 1)})` /* the server already sends first names (with an initial when two share one) */
     // speed lines: thin white streaks rushing out from the middle, only when you are really moving
     const lines = Array.from({ length: 70 }, () => ({
       a: Math.random() * Math.PI * 2,

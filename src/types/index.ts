@@ -563,7 +563,18 @@ export type ServerMessage =
   | { t: 'rec'; rooms: Record<string, { by: string; at: number }>; on?: boolean; can?: boolean }
   | { t: 'recgo'; room: string; part: string; key: string; at: number }
   | { t: 'recend'; part: string }
-  | { t: 'tablestatus'; game: string; playing: boolean; names: string[] | null }
+  | {
+      t: 'tablestatus'
+      game: string
+      playing: boolean
+      names: string[] | null
+      /** The table's voice call is open (someone is seated, or a race lobby is gathering). */
+      voice?: boolean
+      /** Seated people (not the computer): they talk freely, everyone else around the table joins as a listener. */
+      ids?: number[] | null
+    }
+  /** Your mic stayed off: this many people around the game are already talking. */
+  | { t: 'talkfull'; game: string; n: number }
   /** Every scheduled meeting from a day back onwards (sent on join and on any change). */
   | { t: 'meetings'; meetings: Meeting[] }
   /** Reminder, start (with this person's seat and walk order) or end of a meeting they are in. */

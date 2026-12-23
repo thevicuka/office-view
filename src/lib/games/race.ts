@@ -664,6 +664,8 @@ export const raceGame: GameModule<Race> & {
       r.phase === 'lobby'
         ? [...label.values()]
         : r.cars.filter(c => c.id).map(c => label.get(c.id) || c.name)
-    return { playing, names: playing ? names : null }
+    const ids = r.seats.filter((id): id is number => id !== null && id > 0)
+    // the call stays open on the results card while racers are still seated (Race again), like table tennis
+    return { playing, names: playing ? names : null, voice: ids.length > 0, ids }
   },
 }
