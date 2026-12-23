@@ -1478,7 +1478,8 @@ button:focus:not(:focus-visible) {
   display: none;
 }
 
-#kicked {
+#kicked,
+#stillHere {
   position: fixed;
   inset: 0;
   display: grid;
@@ -1487,11 +1488,13 @@ button:focus:not(:focus-visible) {
   backdrop-filter: blur(8px);
   z-index: 40;
 }
-#kicked .modal-card {
+#kicked .modal-card,
+#stillHere .modal-card {
   text-align: center;
   max-width: 340px;
 }
-#kicked p {
+#kicked p,
+#stillHere p {
   color: var(--muted);
   margin: 6px 0 16px;
 }
