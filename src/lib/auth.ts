@@ -318,5 +318,5 @@ export const createAuth = (config: AuthConfig, accounts: Accounts, options: Auth
     return true
   }
 
-  return { handle, accountOf, isAuthed: (req: IncomingMessage) => !!accountOf(req) }
+  return { handle, accountOf, ipOf, isAuthed: (req: IncomingMessage) => !!accountOf(req) }
 }

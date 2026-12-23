@@ -125,6 +125,7 @@
   setIcon('drawerClose', 'x')
   setIcon('modalClose', 'x')
   $('btnInvite').innerHTML = icon('link', 16) + '<span class="lbl">Share</span>'
+  $('btnGuest').innerHTML = icon('person', 16) + '<span class="lbl">Guest link</span>'
   $('btnWave').innerHTML = icon('hand', 20)
   $('btnEmoji').innerHTML = icon('smile', 20)
   $('btnSend').innerHTML = icon('send', 18)
@@ -1135,6 +1136,7 @@
       alertUser(`${m.name} is on the way to you`, '', 'visit')
       toast(`<b>${esc(m.name)}</b> is on the way`, { tone: 'success', icon: 'walk' })
     } else if (m.t === 'notice') toast(esc(m.text), '#ffb35c')
+    else if (m.t === 'glinks') onGuestLinks(m)
     else if (m.t === 'muted') {
       if (media.audio) toggleMedia('audio')
       toast(`<b>${esc(m.by)}</b> muted you`, { tone: 'warn', icon: 'micOff' })
@@ -3217,6 +3219,7 @@
     const priv = r && r.private,
       lk = !!(r && locks[myRoom])
     $('btnLock').classList.toggle('hidden', !priv)
+    $('btnGuest').classList.toggle('hidden', !guestable())
     setHTML(
       $('btnLock'),
       icon(lk ? 'lock' : 'unlock', 16) + `<span class="lbl">${lk ? 'Unlock' : 'Lock'}</span>`
@@ -4094,7 +4097,7 @@
     const b = i !== null && menuOpen.el.querySelector(`button[data-i="${i}"]`)
     if (b) b.focus({ preventScroll: true })
   }
-  ;['roomMenu', 'moreMenu'].forEach(id =>
+  ;['roomMenu', 'moreMenu', 'guestMenu'].forEach(id =>
     $(id).addEventListener('keydown', e => {
       e.stopPropagation() /* arrows and WASD stay in the menu */
       const bs = [...$(id).querySelectorAll('button')],
@@ -4183,8 +4186,74 @@
         icon: lk ? 'unlock' : 'lock',
         run: toggleLock,
       })
+    if (guestable())
+      its.push({
+        label: 'Guest link',
+        icon: 'person',
+        run: () => {
+          send({ t: 'glink', op: 'list' })
+          openMenu($('guestMenu'), $('btnGuest'), guestItems)
+        },
+      })
     its.push({ label: 'Copy office link', icon: 'link', run: shareLink })
     return its
+  }
+  /* ---- guest links: someone outside the team joins this room's call from a temporary link (src/lib/guests.ts) ---- */
+  let guestLinks = { room: '', links: [] }
+  function guestable() {
+    const r = ROOMS[myRoom]
+    return !!(r && r.private) && !companion
+  }
+  const copyGuestUrl = async url => {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast('Guest link copied. It stops working when the meeting ends, or after 4 hours.', {
+        tone: 'success',
+        icon: 'link',
+        ms: 7000,
+      })
+    } catch {
+      toast(`Guest link: ${esc(url)}`, { icon: 'link', ms: 20000 })
+    }
+  }
+  const hmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  function guestItems() {
+    const its = [],
+      list = guestLinks.room === myRoom ? guestLinks.links : []
+    its.push({
+      label: 'Create guest link',
+      icon: 'plus',
+      run: () => send({ t: 'glink', op: 'create' }),
+    })
+    if (!list.length)
+      its.push({
+        meta: 'A guest joins only this call, with no account. The link ends with the meeting, or after 4 hours.',
+      })
+    else its.push({ hr: 1 })
+    list.forEach(l => {
+      its.push({
+        meta: `${l.mine ? 'Your link' : esc(firstName(l.byName)) + '’s link'} · ${l.guests} guest${l.guests === 1 ? '' : 's'} · ends by ${hmm(l.until)}`,
+      })
+      if (l.url) its.push({ label: 'Copy link', icon: 'link', run: () => copyGuestUrl(l.url) })
+      if (l.can)
+        its.push({
+          label: 'End link',
+          icon: 'square',
+          danger: true,
+          run: () => send({ t: 'glink', op: 'end', id: l.id }),
+        })
+    })
+    return its
+  }
+  function onGuestLinks(m) {
+    guestLinks = { room: m.room, links: m.links || [] }
+    if (m.url && m.made) copyGuestUrl(m.url)
+    if (menuOpen && menuOpen.el === $('guestMenu')) refreshMenu()
+  }
+  $('btnGuest').onclick = e => {
+    e.stopPropagation()
+    send({ t: 'glink', op: 'list' })
+    openMenu($('guestMenu'), $('btnGuest'), guestItems)
   }
   function moreItems() {
     const r = ROOMS[myRoom],

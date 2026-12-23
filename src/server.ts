@@ -1,6 +1,6 @@
 // Presence + signaling server: static files, WebSocket state relay, WebRTC signal relay.
 import { readFile, readFileSync } from 'node:fs'
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -20,7 +20,8 @@ import { isCrossSite, readBody, sendJson } from '@/lib/http'
 import { cleanSubscription, createPush } from '@/lib/push'
 import { createMailer, loadMailConfig } from '@/lib/mail'
 import { recordingRoutes } from '@/lib/rec-http'
-import { getIce } from '@/lib/ice'
+import { getIce, guestIce } from '@/lib/ice'
+import { createLimiter, guestKey, ipKey } from '@/lib/guests'
 import { createLinkPreview } from '@/lib/linkpreview'
 import { accountOid, createOffice } from '@/lib/office'
 import { slackRoutes } from '@/lib/slack-admin'
@@ -80,7 +81,18 @@ console.log(
       : `on, from ${mailCfg.from}${mailCfg.kind === 'resend' && mailCfg.fallback ? `, backup ${mailCfg.fallback.from}` : ''}`
   }`
 )
+// Guest links (lib/guests.ts): GUEST_URL is the public address guests open, e.g. https://meet.example.com.
+// That host serves only the guest page and its socket; everything else there is "Not found".
+const guestOrigin = (process.env.GUEST_URL ?? '').trim().replace(/\/+$/, '')
+const guestHost = guestOrigin ? new URL(guestOrigin).host.toLowerCase() : ''
 const office = createOffice(map, config, accounts, claimNames, drive, {
+  ...(guestOrigin
+    ? {
+        guestUrl: (token: string) => `${guestOrigin}/g#${token}`,
+        guestIce: async (tag: string, until: number) => guestIce(turn, tag, until),
+        guestKey: guestKey(authConfig.sessionSecret),
+      }
+    : {}),
   waves,
   push,
   mail,
@@ -177,6 +189,47 @@ const BASE_HEADERS: Record<string, string> = {
   ...(authConfig.cookieSecure ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
 }
 
+// ---- Guest page (public) ----------------------------------------------------------------
+// Per address (hashed, memory only): 30 socket opens and 20 join tries per 10 minutes, and after 10 tries
+// with a dead or wrong link, nothing more for the rest of those 10 minutes.
+const guestSockets = createLimiter(30, 10 * 60e3)
+const guestJoins = createLimiter(20, 10 * 60e3)
+const guestFails = createLimiter(10, 10 * 60e3)
+const GUEST_FILES: Record<string, string> = {
+  '/g': 'index.html',
+  '/g/guest.js': 'guest.js',
+  '/g/guest.css': 'guest.css',
+  '/g/logo.svg': 'logo.svg',
+}
+const isGuestRoute = (p: string) => p in GUEST_FILES
+const guestHttp = (req: IncomingMessage, res: ServerResponse, p: string) => {
+  if (!guestOrigin || req.method !== 'GET') {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found')
+    return
+  }
+  const name = GUEST_FILES[p]
+  // the page's own address for its socket (Safari before 15.4 does not count wss: as 'self')
+  const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '')
+  readFile(join(ROOT, 'public', 'guest', name), (err, data) => {
+    if (err) {
+      res.writeHead(404).end('Not found')
+      return
+    }
+    res
+      .writeHead(200, {
+        'Content-Type': `${TYPES[extname(name)] || 'application/octet-stream'}; charset=utf-8`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=()',
+        'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss://${host} ws://${host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      .end(data)
+  })
+}
+
 const server = createServer((req, res) => {
   for (const [k, v] of Object.entries(BASE_HEADERS)) res.setHeader(k, v)
   let p = routeOf(req)
@@ -186,6 +239,13 @@ const server = createServer((req, res) => {
   }
   if (p === undefined) {
     res.writeHead(404).end('Not found')
+    return
+  }
+  const host = String(req.headers.host ?? '').toLowerCase()
+  if (isGuestRoute(p)) return guestHttp(req, res, p)
+  if (guestHost && host === guestHost) {
+    // the public guest address answers nothing but the guest page
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found')
     return
   }
   // A meeting's calendar file. The link in an invite email carries a signed key, so it opens
@@ -344,13 +404,46 @@ const server = createServer((req, res) => {
 })
 
 // No session cookie, no socket. A page on another site cannot open one with your cookie either.
-const wss = new WebSocketServer({
-  server,
-  maxPayload: 64 * 1024,
-  verifyClient: ({ req }: { req: IncomingMessage }) =>
-    routeOf(req) === '/' && !isCrossSite(req) && auth.isAuthed(req),
+// Guests have their own socket server on /guest/ws (no cookie, a link instead).
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+const gss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+server.on('upgrade', (req, socket, head) => {
+  const p = routeOf(req)
+  const host = String(req.headers.host ?? '').toLowerCase()
+  const refuse = (code: 401 | 403 | 429) => {
+    const text = { 401: 'Unauthorized', 403: 'Forbidden', 429: 'Too Many Requests' }[code]
+    socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+  }
+  if (p === '/guest/ws') {
+    if (!guestOrigin) return refuse(403)
+    // pages from anywhere else may not open a guest socket (the origin is the guest address or this office)
+    const origin = String(req.headers.origin ?? '').toLowerCase()
+    let originHost = ''
+    try {
+      originHost = origin ? new URL(origin).host : ''
+    } catch {
+      return refuse(403)
+    }
+    if (origin && origin !== guestOrigin.toLowerCase() && originHost !== host) return refuse(403)
+    const k = ipKey(auth.ipOf(req))
+    if (!guestSockets.hit(k)) return refuse(429)
+    return gss.handleUpgrade(req, socket, head, ws => {
+      alive.add(ws)
+      ws.on('pong', () => alive.add(ws))
+      office.onGuestConnection(ws, {
+        ok: () => !guestFails.blocked(k) && guestJoins.hit(k),
+        bad: () => void guestFails.hit(k),
+      })
+    })
+  }
+  if (guestHost && host === guestHost) return refuse(403)
+  if (p !== '/' || isCrossSite(req) || !auth.isAuthed(req)) return refuse(401)
+  wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
 })
-closeSockets = () => wss.clients.forEach(ws => ws.close(1012, 'restart'))
+closeSockets = () => {
+  wss.clients.forEach(ws => ws.close(1012, 'restart'))
+  gss.clients.forEach(ws => ws.close(1012, 'restart'))
+}
 const alive = new WeakSet<WebSocket>()
 
 wss.on('connection', (ws, req) => {
@@ -364,7 +457,7 @@ wss.on('connection', (ws, req) => {
 // Drop dead connections (laptop lid, wifi) so ghosts don't hold seats.
 setInterval(
   () =>
-    wss.clients.forEach(ws => {
+    [...wss.clients, ...gss.clients].forEach(ws => {
       if (!alive.has(ws)) return ws.terminate()
       alive.delete(ws)
       try {

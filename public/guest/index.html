@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Join the call</title>
+    <link rel="stylesheet" href="g/guest.css" />
+  </head>
+  <body>
+    <main id="join" class="card hidden" aria-labelledby="joinTitle">
+      <img class="logo" src="g/logo.svg" alt="" />
+      <h1 id="joinTitle">Join the call</h1>
+      <p class="sub">You are joining as a guest. Nothing is saved after the call.</p>
+      <form id="joinForm" autocomplete="off">
+        <label for="guestName">Your name</label>
+        <input id="guestName" name="name" maxlength="32" required autocomplete="name" />
+        <p id="joinErr" class="err" role="alert"></p>
+        <button id="joinBtn" type="submit" class="primary">Join</button>
+      </form>
+    </main>
+
+    <main id="ended" class="card hidden" aria-live="polite">
+      <img class="logo" src="g/logo.svg" alt="" />
+      <h1 id="endedTitle">This link has expired</h1>
+      <p id="endedSub" class="sub">Ask the person who invited you for a new link.</p>
+      <button id="rejoin" type="button" class="primary hidden">Join again</button>
+    </main>
+
+    <section id="call" class="hidden" aria-label="Call">
+      <header class="bar">
+        <b id="roomName"></b><span class="tag">Guest</span
+        ><span id="status" class="status" aria-live="polite"></span>
+      </header>
+      <div id="stage" class="stage hidden" role="region" aria-label="Shared screen">
+        <video autoplay playsinline muted></video><span class="stage-who"></span>
+      </div>
+      <div id="tiles" class="tiles"></div>
+      <aside id="chat" class="chat hidden" aria-label="Chat">
+        <div id="log" class="log" aria-live="polite"></div>
+        <form id="chatForm" autocomplete="off">
+          <input
+            id="chatInput"
+            maxlength="1000"
+            placeholder="Message the call"
+            aria-label="Message"
+          /><button type="submit" aria-label="Send">Send</button>
+        </form>
+      </aside>
+      <nav class="dock" aria-label="Call controls">
+        <button id="btnMic" type="button" class="ctl off" aria-pressed="false">Mic off</button>
+        <button id="btnCam" type="button" class="ctl off" aria-pressed="false">Camera off</button>
+        <button id="btnChat" type="button" class="ctl" aria-pressed="false">
+          Chat<i id="chatDot" class="dot hidden"></i>
+        </button>
+        <button id="btnLeave" type="button" class="ctl leave">Leave</button>
+      </nav>
+    </section>
+    <div id="voices" hidden></div>
+    <script src="g/guest.js"></script>
+  </body>
+</html>

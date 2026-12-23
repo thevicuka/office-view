@@ -86,6 +86,7 @@ const MESSAGE_TYPES: ReadonlySet<string> = new Set<ClientMessageType>([
   'act',
   'bye',
   'vis',
+  'glink',
 ])
 const DESK_TABLES: readonly DeskTable[] = ['white', 'oak', 'walnut', 'black', 'glass']
 const DESK_MONITORS: readonly DeskMonitor[] = ['single', 'dual', 'ultrawide', 'laptop', 'none']
