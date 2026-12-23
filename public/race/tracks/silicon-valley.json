@@ -1,0 +1,2 @@
+{"about":"Silicon Valley: wide, fast boulevards between glass campuses, hills all round. Closed Catmull-Rom loop through control points [x, y, z] in metres (y up), read by the server (src/lib/games/race.ts) and the browser (public/race/race.js).","laps":2,"halfWidth":9,
+"points":[[0,0,0],[240,0,0],[437,0,33],[546,0,131],[535,0,262],[437,0,350],[306,0,360],[218,0,437],[87,0,470],[-66,0,437],[-142,0,328],[-131,0,197],[-186,0,98],[-131,0,22]]}

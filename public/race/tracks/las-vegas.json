@@ -1,0 +1,2 @@
+{"about":"Las Vegas: a long neon strip, a hairpin at the far end, back along the desert edge. Closed Catmull-Rom loop through control points [x, y, z] in metres (y up), read by the server (src/lib/games/race.ts) and the browser (public/race/race.js).","laps":2,"halfWidth":9,
+"points":[[0,0,0],[226,0,0],[475,0,0],[634,0,7],[702,0,57],[713,0,136],[679,0,198],[589,0,226],[453,0,215],[374,0,260],[294,0,317],[181,0,328],[68,0,294],[-23,0,249],[-102,0,192],[-136,0,113],[-113,0,45],[-68,0,9]]}

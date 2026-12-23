@@ -1,0 +1,2 @@
+{"about":"California coast: the ocean road along the beach at sunset, then up through the hills. Closed Catmull-Rom loop through control points [x, y, z] in metres (y up), read by the server (src/lib/games/race.ts) and the browser (public/race/race.js).","laps":2,"halfWidth":9,
+"points":[[0,0,0],[167,0,8],[313,0,-4],[448,0,10],[563,0,42],[625,0,115],[604,0,208],[521,0,271],[417,0,260],[323,0,313],[208,0,344],[94,0,313],[0,0,344],[-115,0,313],[-177,0,229],[-198,0,125],[-156,0,42],[-83,0,4]]}

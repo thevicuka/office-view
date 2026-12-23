@@ -1,0 +1,6 @@
+{
+  "about": "Avenue Rush circuit: closed Catmull-Rom loop through control points [x, y, z] in metres (y up). Read by the server (src/lib/games/race.ts) and the browser (public/race/race.js), so both measure the same lap.",
+  "laps": 2,
+  "halfWidth": 9,
+  "points": [[0,0,0],[130,0,0],[250,0,0],[310,0,8],[345,0,40],[360,0,100],[361,6,170],[361,10,240],[361,6,310],[360,0,375],[348,0,415],[315,0,432],[240,0,436],[150,0,436],[95,0,440],[60,0,462],[20,0,482],[-40,0,486],[-150,0,486],[-225,0,478],[-262,0,450],[-272,0,390],[-272,0,280],[-268,0,180],[-245,0,95],[-195,0,35],[-120,0,4]]
+}
