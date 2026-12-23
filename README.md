@@ -265,6 +265,16 @@ TURN_SECRET=<the same long random value>
 
 The office only asks for the `drive.file` scope, so it can see nothing in that Drive except the folders and files it creates.
 
+### Big calls (5+ people)
+
+Peer-to-peer calls make every person upload their voice, camera and screen once per other person, which breaks at around 11 people. Office View can send calls of 5 or more people through your own [LiveKit](https://github.com/livekit/livekit) server instead, so each person uploads once. Calls of 2 to 4 stay peer to peer. Phones, screen sharing, recording and reconnects work the same either way.
+
+1. In `.env`: `OFFICE_SFU=1`, `SFU_API_KEY=<any name>`, `SFU_API_SECRET=<32+ random characters>`, `SFU_NODE_IP=<the address browsers reach this machine on>`, and `SFU_URL` (`wss://office.example.com/sfu` when your HTTPS proxy forwards `/sfu/*` to port 7880 with the prefix removed, or `ws://<host>:7880` on a private network).
+2. `docker compose --profile sfu up -d`. Allow UDP 49300 (`SFU_UDP_PORT`) through your firewall.
+3. The server prints `calls: 5+ people go through the SFU` on start. `SFU_MIN` changes the threshold; `OFFICE_SFU=0` goes back to peer to peer.
+
+Measured on a 2 vCPU / 1 GB machine: 25 people with one speaker and one HD screen share used 12 to 25% of one core and about 40 Mbps out; 25 people with 10 small cameras used about 22% of one core and 124 MB of memory, with no packet loss.
+
 ## Upgrades and backups
 
 **Upgrade (Docker):**

@@ -84,6 +84,7 @@ const MESSAGE_TYPES: ReadonlySet<string> = new Set<ClientMessageType>([
   'micinfo',
   'slackwaves',
   'act',
+  'sfu',
   'bye',
   'vis',
 ])

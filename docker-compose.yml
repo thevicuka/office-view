@@ -21,5 +21,23 @@ services:
     # A restart saves who is online and tells pages to reconnect; they resume where they were (OFFICE_GRACE_MS).
     stop_grace_period: 15s
 
+  # Optional: calls of 5+ people through your own LiveKit server (each person uploads once).
+  # Turn on with `docker compose --profile sfu up -d` and in .env: OFFICE_SFU=1, SFU_API_KEY, SFU_API_SECRET
+  # (32+ characters), SFU_NODE_IP (the address browsers reach), and SFU_URL (e.g. wss://office.example.com/sfu
+  # behind your HTTPS proxy, or ws://<host>:7880 on a private network). Without it every call is peer to peer.
+  sfu:
+    profiles: ['sfu']
+    image: livekit/livekit-server:v1.14.1
+    restart: unless-stopped
+    environment:
+      LIVEKIT_KEYS: '${SFU_API_KEY:-off}: ${SFU_API_SECRET:-off-off-off-off-off-off-off-off-off-off}'
+      GOMEMLIMIT: 240MiB
+    command: --node-ip ${SFU_NODE_IP:-127.0.0.1} --udp-port ${SFU_UDP_PORT:-49300}
+    ports:
+      - '${SFU_BIND:-0.0.0.0}:7880:7880'
+      - '${SFU_UDP_PORT:-49300}:${SFU_UDP_PORT:-49300}/udp'
+    mem_limit: 300m # 25 people with 10 cameras used 124 MB in a load test
+    stop_grace_period: 5s
+
 volumes:
   office-data:

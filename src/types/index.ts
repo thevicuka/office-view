@@ -417,6 +417,8 @@ export type ClientMessage =
     >
   | Incoming<'chat', 'text' | 'files'>
   | Incoming<'chathist'>
+  /** A ticket into the server-relayed call (src/lib/sfu.ts) named `room`. */
+  | Incoming<'sfu', 'room'>
   | Incoming<'goals', 'goals'>
   | Incoming<'claim', 'desk'>
   | Incoming<'unclaim', 'desk'>
@@ -502,8 +504,12 @@ export type ServerMessage =
       pushOn: boolean
       /** This phone is open alongside a desktop of the same account: alerts and chat here, the avatar is the desktop's. */
       companion?: boolean
+      /** Server-relayed calls: on, and from how many people in a call. */
+      sfu: { on: boolean; min: number }
     }
   | { t: 'joined'; player: PublicPlayer }
+  /** The ticket for one server-relayed call; `off` when the SFU is off or the call is not in this person's room. */
+  | { t: 'sfu'; room: string; url?: string; token?: string; off?: boolean }
   | { t: 'left'; id: number }
   /** `by: 'phone'`: the same account picked up a call on its phone, so this desktop let go. */
   | { t: 'replaced'; by?: 'phone' }
