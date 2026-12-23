@@ -1015,6 +1015,7 @@
         toast('Back online', '#3ddc97')
       }
       if (same && myId) {
+        if (m.sfu) sfuCfg = m.sfu
         resumed(m, restarted)
         return
       } /* the same session: nothing to tear down, nobody rejoins */
@@ -5536,13 +5537,13 @@
         sfuDrop()
       }
       try {
-        room.disconnect()
+        room.disconnect(false)
       } catch {}
       return
     }
     if (sfu.lk !== room) {
       try {
-        room.disconnect()
+        room.disconnect(false)
       } catch {}
       return
     }
@@ -5679,12 +5680,36 @@
     })
     if (room) {
       try {
-        room.disconnect()
+        room.disconnect(false)
       } catch {}
     }
     ui()
   }
   const sfuLeave = () => sfuDrop()
+  /* Leaving an SFU call must never cost me my own mic or camera (LiveKit stops local tracks on disconnect unless told not to).
+     Safety net: a mic or camera that ended while its button is still on is opened again and sent on every call. */
+  const healing = {}
+  setInterval(async () => {
+    for (const k of ['audio', 'video']) {
+      const t = media[k]
+      if (!t || t.readyState !== 'ended' || healing[k]) continue
+      healing[k] = true
+      try {
+        if (k === 'audio') {
+          unboost()
+          media.audio = await openMic()
+          meter(myId, media.audio)
+        } else media.video = await openCam()
+        setSenderTrack(k, media[k])
+      } catch {
+        media[k] = null
+        setSenderTrack(k, null)
+        send({ t: 'profile', mic: !!media.audio, cam: !!media.video })
+        renderUI()
+      }
+      healing[k] = false
+    }
+  }, 1000)
 
   // ---- phone meeting view -------------------------------------------------------------
   // No map on a phone: a list of my meetings and rooms with a call in them, each with Join, and a call screen.
