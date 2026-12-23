@@ -3,6 +3,10 @@
 export const GAME_TICK_MS = 33 // ~30 Hz, only while a match is running
 export const GAME_OPEN_TILES = 2 // to open a table or take a seat you have to be standing right by it
 export const GAME_STAY_TILES = 4 // a watcher keeps the panel while in the room or this close
+/** Around a game, people other than the players may talk this many at a time; the rest listen. */
+export const GAME_TALKERS = 4
+/** Tiles from a table's edge that still count as its crowd (the client's zone OUT distance, 6 for table tennis). */
+export const GAME_ZONE_TILES = 6
 /** A private office (Office 1, Office 2) belongs to whoever claims its desk. */
 export const ROOM_DESK: Readonly<Record<string, string>> = {
   office1: 'f1',
