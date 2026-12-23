@@ -1,0 +1,44 @@
+{
+  "name": "office-view",
+  "version": "0.1.0",
+  "description": "A self-hosted virtual office: walk around a shared floor plan, talk with video when you are near someone, and meet in rooms.",
+  "license": "AGPL-3.0-only",
+  "author": "Victor Ukachukwu (https://github.com/thevicuka)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thevicuka/office-view.git"
+  },
+  "private": true,
+  "engines": {
+    "bun": ">=1.4"
+  },
+  "type": "module",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "dev": "bun --watch src/server.ts",
+    "type-check": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "bun test",
+    "demo": "bun scripts/demo.ts",
+    "user": "bun scripts/user.ts"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.10",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/bun": "^1.4.5",
+    "@types/nodemailer": "^8.0.2",
+    "@types/ws": "^8.18.2",
+    "eslint": "^9.39.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.3"
+  }
+}

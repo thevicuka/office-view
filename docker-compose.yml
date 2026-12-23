@@ -1,0 +1,25 @@
+# Quick start: docker compose up -d, then open http://localhost:3000
+# The first start prints a one-time admin password: docker compose logs office
+# Private setup (README, "Run it privately"): set OFFICE_BIND=127.0.0.1 in .env so only this machine
+# (and tailscale serve or your proxy on it) can reach the port.
+services:
+  office:
+    build: .
+    image: office-view:local
+    restart: unless-stopped
+    ports:
+      - '${OFFICE_BIND:-0.0.0.0}:${PORT:-3000}:3000'
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: 3000
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+    volumes:
+      - office-data:/data
+    # A restart saves who is online and tells pages to reconnect; they resume where they were (OFFICE_GRACE_MS).
+    stop_grace_period: 15s
+
+volumes:
+  office-data:

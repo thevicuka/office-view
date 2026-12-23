@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%APP_NAME%</title>
+    <link rel="icon" href="signin/logo.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="app/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0b0e1d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="%APP_NAME%" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="chatx.css" />
+  </head>
+  <body>
+    <div id="app" class="hidden">
+      <nav id="rail">
+        <img class="logo" src="signin/logo.svg" alt="%APP_NAME%" />
+        <button class="rail-btn on" data-panel="map" title="Map"></button>
+        <button class="rail-btn" data-panel="rooms" title="Rooms"></button>
+        <button class="rail-btn" data-panel="people" title="People"></button>
+        <button class="rail-btn" data-panel="meetings" title="Meetings">
+          <i class="badge hidden" id="meetBadge">0</i>
+        </button>
+        <button class="rail-btn" data-panel="chat" title="Room chat">
+          <i class="badge hidden" id="chatBadge">0</i>
+        </button>
+        <div class="grow"></div>
+        <button class="rail-btn" id="btnSettings" title="Profile"></button>
+      </nav>
+
+      <main id="stageWrap">
+        <canvas id="world"></canvas>
+        <div class="vignette"></div>
+
+        <header id="topbar">
+          <div class="roomwrap">
+            <button
+              class="pill"
+              id="roomPill"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="roomMenu"
+            >
+              <span class="dot" id="roomDot"></span><b id="roomName">Lobby</b
+              ><span class="faces" id="roomFaces"></span><span class="count" id="roomCount"></span
+              ><span class="sep-dot hidden" id="recSep">·</span
+              ><span class="rec-live hidden" id="recDot"></span
+              ><span class="rec-time hidden" id="recTime"></span
+              ><span class="caret" id="roomCaret"></span>
+            </button>
+            <div id="roomMenu" class="menu hidden" role="menu" aria-label="Room"></div>
+          </div>
+          <div class="goalswrap">
+            <button
+              class="pill"
+              id="goalsToggle"
+              type="button"
+              aria-label="Monthly goals"
+              aria-expanded="false"
+            >
+              <span class="goals-ico hidden" id="goalsIco"></span
+              ><svg class="ring" id="goalsRing" viewBox="0 0 16 16" aria-hidden="true">
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="6"
+                  fill="none"
+                  stroke="rgba(255,255,255,.18)"
+                  stroke-width="2.2"
+                />
+                <circle
+                  id="goalsArc"
+                  cx="8"
+                  cy="8"
+                  r="6"
+                  fill="none"
+                  stroke="#3ddc97"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-dasharray="0 37.7"
+                  transform="rotate(-90 8 8)"
+                /></svg
+              ><b id="goalsTitle">Goals</b><span class="count" id="goalsCount"></span>
+            </button>
+            <div id="goalsBody" class="goals-pop hidden">
+              <ul id="goalsList"></ul>
+              <form id="goalForm">
+                <input id="goalInput" placeholder="Add a goal…" maxlength="80" autocomplete="off" />
+              </form>
+            </div>
+          </div>
+          <div class="grow"></div>
+          <div class="tgroup" id="actGroup">
+            <button class="tbtn fold hidden" id="btnRec" type="button" aria-label="Record">
+              <span class="rec-ico"></span><span class="lbl">Record</span>
+            </button>
+            <button
+              class="tbtn fold hidden"
+              id="btnLock"
+              type="button"
+              aria-pressed="false"
+              aria-label="Lock room"
+            ></button>
+            <button
+              class="tbtn fold"
+              id="btnInvite"
+              type="button"
+              aria-label="Share office link"
+            ></button>
+          </div>
+          <div class="tgroup" id="viewGroup">
+            <button
+              class="tbtn icon"
+              id="btnMore"
+              type="button"
+              aria-label="More"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="moreMenu"
+            ></button>
+            <button
+              class="tbtn icon"
+              id="zoomCenter"
+              type="button"
+              aria-label="Zoom to me"
+            ></button>
+            <button
+              class="tbtn icon fold"
+              id="zoomFit"
+              type="button"
+              aria-label="Fit whole office"
+            ></button>
+            <span class="div fold"></span>
+            <button
+              class="tbtn icon fold"
+              id="zoomOut"
+              type="button"
+              aria-label="Zoom out"
+            ></button>
+            <button class="tbtn icon fold" id="zoomIn" type="button" aria-label="Zoom in"></button>
+          </div>
+          <div id="moreMenu" class="menu hidden" role="menu" aria-label="More"></div>
+        </header>
+        <div id="tiles"></div>
+        <div id="voices" hidden aria-hidden="true"></div>
+        <div id="stage" class="stage hidden" role="region" aria-label="Shared screen">
+          <video autoplay playsinline muted></video>
+          <div class="stage-bar">
+            <span class="stage-who"></span
+            ><button
+              class="stage-btn"
+              id="stageSize"
+              type="button"
+              aria-label="View larger"
+            ></button
+            ><button class="stage-btn stop hidden" id="stageStop" type="button">
+              Stop sharing
+            </button>
+          </div>
+        </div>
+        <button
+          id="tilesToggle"
+          class="tiles-toggle hidden"
+          type="button"
+          aria-expanded="true"
+          aria-controls="tiles"
+        ></button>
+        <canvas id="minimap" width="440" height="300"></canvas>
+        <div id="pcard" class="pcard hidden"></div>
+        <div
+          id="deskPanel"
+          class="desk-panel hidden"
+          role="dialog"
+          aria-label="Customize desk"
+        ></div>
+        <div id="toasts" role="status" aria-live="polite"></div>
+
+        <section id="phoneHome" class="ph-only" aria-label="Office">
+          <header class="ph-head">
+            <img src="signin/logo.svg" alt="%APP_NAME%" /><b id="phHello"></b
+            ><button id="phOut" class="ph-text" type="button">Sign out</button>
+          </header>
+          <div id="phStatus" class="ph-status" role="group" aria-label="Your status">
+            <button type="button" data-p="available"><i></i>Available</button>
+            <button type="button" data-p="busy"><i></i>Busy</button>
+            <button type="button" data-p="away"><i></i>Away</button>
+          </div>
+          <div id="phSeat" class="ph-seatrow"></div>
+          <div id="phAlerts" class="ph-alerts hidden"></div>
+          <h2>Meetings</h2>
+          <div id="phList"></div>
+          <div class="ph-maphead">
+            <h2>Office map</h2>
+            <button
+              id="phMapFull"
+              class="ph-map-btn"
+              type="button"
+              aria-label="Enlarge map"
+            ></button>
+          </div>
+          <div id="phMap" class="ph-map">
+            <canvas
+              id="phMapCv"
+              role="img"
+              aria-label="Office map: where everyone is right now"
+            ></canvas
+            ><button
+              id="phMapClose"
+              class="ph-map-btn ph-map-close"
+              type="button"
+              aria-label="Close enlarged map"
+            ></button>
+            <div id="phMapCard" class="ph-mapcard hidden" role="dialog" aria-label="Details"></div>
+          </div>
+          <h2>Office</h2>
+          <div id="phOffice"></div>
+        </section>
+        <header id="phRoom" class="ph-only"></header>
+        <div
+          id="ring"
+          class="hidden"
+          role="alertdialog"
+          aria-labelledby="ringName"
+          aria-describedby="ringWhat"
+        >
+          <div class="ring-face" id="ringFace"></div>
+          <b id="ringName"></b>
+          <span id="ringWhat"></span>
+          <div class="ring-acts">
+            <label
+              ><button class="ring-btn no" id="ringNo" type="button" aria-label="Decline"></button
+              >Decline</label
+            >
+            <label
+              ><button class="ring-btn yes" id="ringYes" type="button" aria-label="Answer"></button
+              >Answer</label
+            >
+          </div>
+        </div>
+        <div
+          id="phSheet"
+          class="ph-only hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Join another call"
+        >
+          <div class="sheet-bg" data-close="1"></div>
+          <div class="sheet-card">
+            <div class="sheet-h">
+              <b>Calls</b
+              ><button id="phSheetX" class="ph-tip-x" type="button" aria-label="Close"></button>
+            </div>
+            <div id="phSheetList"></div>
+          </div>
+        </div>
+        <div id="phMini" class="ph-only hidden" data-corner="br" role="group" aria-label="Call">
+          <button id="phMiniOpen" class="mini-face" type="button" aria-label="Open the call">
+            <video autoplay playsinline muted></video><img alt="" /><i class="mini-more"></i>
+          </button>
+          <div class="mini-acts">
+            <button id="phMiniMic" class="mini-btn" type="button" aria-label="Mute"></button
+            ><button
+              id="phMiniLeave"
+              class="mini-btn leave"
+              type="button"
+              aria-label="Leave"
+            ></button>
+          </div>
+        </div>
+        <nav id="phBar" class="ph-only" aria-label="Call controls">
+          <button class="ph-btn off" id="phMic" type="button" aria-label="Unmute"></button>
+          <button class="ph-btn off" id="phCam" type="button" aria-label="Turn camera on"></button>
+          <button class="ph-btn" id="phChat" type="button" aria-label="Chat"></button>
+          <button
+            class="ph-btn"
+            id="phCalls"
+            type="button"
+            aria-label="Join another call"
+            aria-haspopup="dialog"
+          ></button>
+          <button class="ph-btn leave" id="phLeave" type="button" aria-label="Leave"></button>
+        </nav>
+
+        <div id="dock">
+          <div class="dock-group">
+            <button class="avatar-btn" id="btnPresence" aria-label="Set status">
+              <img id="dockAvatar" alt="" /><i id="dockDot" class="status-dot available"></i>
+            </button>
+          </div>
+          <div class="sep"></div>
+          <div class="dock-group">
+            <button class="d-btn off" id="btnMic" aria-label="Microphone"></button>
+            <button
+              class="d-btn mic-pick"
+              id="btnMicPick"
+              aria-label="Choose microphone"
+              aria-haspopup="true"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 15 6-6 6 6" />
+              </svg>
+            </button>
+            <button class="d-btn off" id="btnCam" aria-label="Camera"></button>
+            <button
+              class="d-btn cam-pick"
+              id="btnCamPick"
+              aria-label="Choose camera"
+              aria-haspopup="true"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 15 6-6 6 6" />
+              </svg>
+            </button>
+            <button
+              class="d-btn off hidden"
+              id="btnScr"
+              aria-label="Share screen"
+              aria-pressed="false"
+            ></button>
+            <button class="d-btn" id="btnEmoji" aria-label="React"></button>
+            <button class="d-btn" id="btnWave" aria-label="Wave"></button>
+            <button class="d-btn" id="btnSit" aria-label="Go to my seat"></button>
+            <button class="d-btn wide hidden" id="btnDesk"></button>
+          </div>
+        </div>
+
+        <div id="popMic" class="pop hidden" role="dialog" aria-label="Microphone">
+          <h4>Microphone</h4>
+          <div id="micList"></div>
+          <button type="button" id="micDn" class="sw-row" role="switch" aria-checked="true">
+            <span>Noise reduction</span><i class="sw" aria-hidden="true"></i>
+          </button>
+          <p id="micNow"></p>
+        </div>
+
+        <div id="popCam" class="pop hidden" role="dialog" aria-label="Camera">
+          <h4>Camera</h4>
+          <div id="camList"></div>
+          <p id="camNow"></p>
+        </div>
+
+        <div id="popPresence" class="pop hidden">
+          <h4>Status</h4>
+          <button data-p="available"><i class="status-dot available"></i>Available</button>
+          <button data-p="busy"><i class="status-dot busy"></i>Busy</button>
+          <button data-p="focus"><i class="status-dot focus"></i>Focusing</button>
+          <button data-p="away"><i class="status-dot away"></i>Away</button>
+          <div class="presets">
+            <button data-preset="focus|Deep focus">🎧 Deep focus</button
+            ><button data-preset="busy|In a meeting">📅 In a meeting</button>
+            <button data-preset="away|Lunch">🍽 Lunch</button
+            ><button data-preset="away|Back in 10">⏱ Back in 10</button
+            ><button data-preset="available|">✨ Clear</button>
+          </div>
+          <input id="statusText" placeholder="What are you up to?" maxlength="40" />
+        </div>
+        <div id="popEmoji" class="pop hidden"></div>
+      </main>
+
+      <aside id="drawer" class="hidden">
+        <div class="drawer-head">
+          <h3 id="drawerTitle"></h3>
+          <button id="drawerClose"></button>
+        </div>
+        <div id="roomsPane" class="pane hidden"></div>
+        <input
+          id="peopleFilter"
+          class="pfilter hidden"
+          placeholder="Search people…"
+          aria-label="Search people"
+          autocomplete="off"
+        />
+        <div id="peoplePane" class="pane hidden"></div>
+        <div id="meetingsPane" class="pane hidden" aria-label="Meetings"></div>
+        <div id="chatPane" class="pane hidden">
+          <div id="log"></div>
+          <div id="chatTray" class="hidden"></div>
+          <form id="chatForm">
+            <button type="button" id="btnAttach" class="attach" aria-label="Attach a file"></button
+            ><input
+              id="chatInput"
+              placeholder="Message this room…"
+              autocomplete="off"
+              maxlength="2000"
+            /><button type="submit" id="btnSend" aria-label="Send"></button
+            ><input
+              type="file"
+              id="chatFile"
+              class="hidden"
+              multiple
+              tabindex="-1"
+              aria-hidden="true"
+            />
+          </form>
+        </div>
+      </aside>
+    </div>
+
+    <div id="join" class="hidden">
+      <form id="backForm" class="join-card hidden">
+        <img id="backFace" alt="" />
+        <h2 id="backTitle"></h2>
+        <p id="backLine" class="sub"></p>
+        <button class="primary">Enter office</button>
+        <p class="sub small">Want a new look or name? Open Profile once you're inside.</p>
+      </form>
+      <form id="joinForm" class="join-card ave-card hidden" aria-label="Pick your look">
+        <div id="joinAvatar"></div>
+      </form>
+    </div>
+
+    <div id="help" class="hidden" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+      <div class="modal-card">
+        <div class="drawer-head">
+          <h3>Controls &amp; shortcuts</h3>
+          <button id="helpClose" aria-label="Close"></button>
+        </div>
+        <dl class="keys">
+          <dt>W A S D / Arrows</dt>
+          <dd>Walk (hold Shift to run)</dd>
+          <dt>Click</dt>
+          <dd>Walk there</dd>
+          <dt>Double-click a seat or desk</dt>
+          <dd>Walk over and sit</dd>
+          <dt>E</dt>
+          <dd>Sit on the nearest seat / stand up</dd>
+          <dt>Drag</dt>
+          <dd>Look around (C recentres on you)</dd>
+          <dt>Scroll / pinch / Cmd + scroll</dt>
+          <dd>Pan / zoom toward the cursor</dd>
+          <dt>M &nbsp; V</dt>
+          <dd>Mic &nbsp; camera</dd>
+          <dt>Click a person</dt>
+          <dd>Wave or follow</dd>
+          <dt>Ctrl-click / right-click your seat</dt>
+          <dd>Desk options</dd>
+          <dt>?</dt>
+          <dd>Show this help</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div id="modal" class="hidden">
+      <div class="modal-card ave-card" role="dialog" aria-modal="true" aria-label="Your profile">
+        <button id="modalClose" class="ave-close" aria-label="Close"></button>
+        <div id="profAvatar"></div>
+        <div id="profExtra" class="prof-extra" hidden>
+          <div id="recAdmin" class="rec-admin hidden"></div>
+          <label class="mt-switch"
+            ><input type="checkbox" id="profAutoWalk" /> Walk me to my meetings automatically</label
+          >
+          <div class="prof-foot">
+            <button id="btnAlerts" class="ghost"></button
+            ><label class="mt-switch prof-sound"
+              ><input type="checkbox" id="profSound" /> Alert sounds</label
+            >
+          </div>
+          <p class="prof-hint hidden" id="profIosAlerts">
+            Alerts on iPhone and iPad: tap Share, then Add to Home Screen, open the Office from its
+            icon and tap Turn on alerts. Then waves and calls ring your phone even when the Office
+            is closed.
+          </p>
+          <p class="prof-hint hidden" id="profPhoneAlerts">
+            To get a ring on your phone when someone waves, open the Office on your phone and tap
+            Turn on alerts.
+          </p>
+          <label class="mt-switch hidden" id="profSlackWrap"
+            ><input type="checkbox" id="profSlack" /> Slack me when someone waves, knocks or rings
+            me</label
+          >
+          <div class="prof-foot">
+            <a
+              id="lnkActivity"
+              class="ghost hidden"
+              href="admin/activity"
+              target="_blank"
+              rel="noopener"
+              >Office admin</a
+            ><button id="btnSignOut" class="ghost">Sign out</button>
+          </div>
+          <p class="prof-login">Signed in as <b id="profLogin"></b></p>
+        </div>
+      </div>
+    </div>
+
+    <script src="device.js"></script>
+    <script src="avatar.js"></script>
+    <script src="sprites.js"></script>
+    <script src="world.js"></script>
+    <script src="games.js"></script>
+    <script src="race/race.js"></script>
+    <script src="recorder.js"></script>
+    <script src="meetings.js"></script>
+    <script src="chatx.js"></script>
+    <script src="omap.js"></script>
+    <script src="desks.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

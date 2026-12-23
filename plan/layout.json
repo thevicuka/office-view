@@ -1,0 +1,398 @@
+{
+  "version": "4",
+  "units": "px",
+  "scale_note": "1 px ≈ 1.5 cm (chair ≈ 34 px ≈ 50 cm)",
+  "canvas": {
+    "width": 2632,
+    "height": 1378,
+    "origin": "top-left"
+  },
+  "building": {
+    "outer": [
+      60,
+      70,
+      2556,
+      1320
+    ],
+    "exterior_wall_px": 24,
+    "interior": [
+      84,
+      94,
+      2532,
+      1296
+    ],
+    "interior_wall_px": 12,
+    "corridor_walls": {
+      "top": [
+        430,
+        442
+      ],
+      "bottom": [
+        654,
+        666
+      ]
+    },
+    "windows": "glazing on all exterior walls, mullions every 60 px",
+    "entrances": [
+      {
+        "side": "left",
+        "x": 60,
+        "y": [
+          506,
+          590
+        ]
+      },
+      {
+        "side": "right",
+        "x": 2532,
+        "y": [
+          506,
+          590
+        ]
+      }
+    ]
+  },
+  "rooms": [
+    {
+      "id": "office1",
+      "name": "Office 1",
+      "zone": "top",
+      "x0": 84,
+      "x1": 384,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 1,
+      "floor": "oak",
+      "door": [
+        300,
+        364
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "solid",
+      "furniture": [
+        "walnut executive desk 140x62 @ (164,166)",
+        "leather executive chair behind desk",
+        "2 guest chairs (teal)",
+        "walnut credenza 150x26 along top wall",
+        "rug 236x170",
+        "2-seat sofa on left wall + round coffee table",
+        "plants x2",
+        "desk lamp, monitor, keyboard"
+      ]
+    },
+    {
+      "id": "office2",
+      "name": "Office 2",
+      "zone": "top",
+      "x0": 396,
+      "x1": 676,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 1,
+      "floor": "oak",
+      "door": [
+        592,
+        656
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "solid",
+      "furniture": [
+        "walnut desk 128x58 @ (472,164)",
+        "leather chair",
+        "2 guest chairs (blue)",
+        "bookshelf 130 along top wall",
+        "rug 220x150",
+        "round table r26 + 3 chairs (mustard) bottom-left",
+        "plant"
+      ]
+    },
+    {
+      "id": "office3",
+      "name": "Brainstorm room",
+      "zone": "top",
+      "x0": 688,
+      "x1": 948,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 2,
+      "floor": "oak",
+      "door": [
+        864,
+        928
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "solid",
+      "furniture": [
+        "oak desk 120x56 @ (752,162)",
+        "task chair",
+        "2 guest chairs",
+        "vertical bookshelf on right wall",
+        "rug 200x140",
+        "plants x2"
+      ]
+    },
+    {
+      "id": "conference",
+      "name": "Conference room",
+      "zone": "top",
+      "x0": 960,
+      "x1": 1520,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 14,
+      "floor": "oak_dark",
+      "door": [
+        1440,
+        1504
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "glass",
+      "furniture": [
+        "oval walnut table 340x92 centred @ (1250,262)",
+        "14 leather chairs, 7 per long side, 44px pitch, none at ends",
+        "dark rug 460x224",
+        "wall screen on left wall (vertical, 140 long)",
+        "walnut credenza 26x160 on right wall",
+        "table power/AV puck",
+        "plants x3"
+      ]
+    },
+    {
+      "id": "meeting1",
+      "name": "Genesis",
+      "zone": "top",
+      "x0": 1532,
+      "x1": 1832,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 6,
+      "floor": "carpet_light",
+      "door": [
+        1600,
+        1664
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "glass",
+      "furniture": [
+        "white table 184x76 centred",
+        "6 chairs, 3 per long side",
+        "wall screen on left wall",
+        "AV puck",
+        "plants x2"
+      ]
+    },
+    {
+      "id": "meeting2",
+      "name": "Sunrise",
+      "zone": "top",
+      "x0": 1844,
+      "x1": 2144,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 6,
+      "floor": "carpet_light",
+      "door": [
+        1900,
+        1964
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "glass",
+      "furniture": [
+        "same as Genesis"
+      ]
+    },
+    {
+      "id": "meeting3",
+      "name": "Spark",
+      "zone": "top",
+      "x0": 2156,
+      "x1": 2532,
+      "y0": 94,
+      "y1": 430,
+      "capacity": 8,
+      "floor": "carpet_light",
+      "door": [
+        2220,
+        2284
+      ],
+      "door_wall": "corridor_top",
+      "walls_to_corridor": "glass",
+      "furniture": [
+        "white table 244x80 centred",
+        "8 chairs, 4 per long side",
+        "wall screen on left wall",
+        "bookshelf on top wall",
+        "plants x2"
+      ]
+    },
+    {
+      "id": "corridor",
+      "name": "Main corridor + reception",
+      "zone": "corridor",
+      "x0": 84,
+      "x1": 2532,
+      "y0": 442,
+      "y1": 654,
+      "capacity": null,
+      "floor": "polished_concrete",
+      "door": null,
+      "furniture": [
+        "company logo sign on corridor back wall, x 100-286",
+        "reception desk 168x36 @ (148,546) with receptionist chair behind it",
+        "2 waiting armchairs @ (390,622),(440,622) + side table",
+        "planters along the bottom wall; tall plant by right entrance"
+      ]
+    },
+    {
+      "id": "team",
+      "name": "Team space",
+      "zone": "bottom",
+      "x0": 84,
+      "x1": 1084,
+      "y0": 666,
+      "y1": 1296,
+      "capacity": 24,
+      "floor": "carpet_tiles",
+      "door": [
+        [
+          400,
+          520
+        ],
+        [
+          700,
+          820
+        ]
+      ],
+      "door_wall": "corridor_bottom (open, no doors)",
+      "furniture": [
+        "4 clusters of 6 desks (3 facing 3) with acoustic divider; cluster origins (132,748),(512,748),(132,1040),(512,1040); desk 92x52",
+        "round collab table r40 + 5 chairs @ (960,1080)",
+        "printer/storage @ (1040,1180)",
+        "2 low bookshelves on bottom wall",
+        "plants x5",
+        "team lounge replaces phone booths: 3-seat sofa @ (890,766) 166x44, coffee table r26 @ (973,852), 2 teal armchairs @ (930,900),(1016,900)",
+        "floor labels: Team 1, Team 2, Team 3, Team 4"
+      ]
+    },
+    {
+      "id": "cafe",
+      "name": "Café",
+      "zone": "bottom",
+      "x0": 1096,
+      "x1": 1696,
+      "y0": 666,
+      "y1": 1296,
+      "capacity": null,
+      "floor": "terrazzo",
+      "door": [
+        1590,
+        1690
+      ],
+      "door_wall": "corridor_bottom (open)",
+      "furniture": [
+        "fridge 60x46 @ (1112,730) against back wall",
+        "counter 260x40 @ (1180,732) with sink + 2 coffee machines + fruit bowl; upper cabinets on wall face",
+        "island 210x62 @ (1240,862) + 4 stools",
+        "3 round café tables r26 with 4 chairs @ (1600,860),(1600,1030),(1300,1060)",
+        "ping-pong table 196x106 @ (1390,1150)",
+        "plants x3"
+      ]
+    },
+    {
+      "id": "townhall",
+      "name": "Town hall",
+      "zone": "bottom",
+      "x0": 1708,
+      "x1": 2532,
+      "y0": 666,
+      "y1": 1296,
+      "capacity": 72,
+      "floor": "carpet_dark",
+      "door": [
+        [
+          1730,
+          1826
+        ],
+        [
+          2430,
+          2526
+        ]
+      ],
+      "door_wall": "corridor_bottom (doors swing in)",
+      "furniture": [
+        "big screen on back wall face, centred",
+        "stage 460x70 @ (1890,734) directly under the screen",
+        "lectern @ (2270,750)",
+        "72 seats: 2 blocks of 6x6 starting (1846,860) and (2174,860), 44 px pitch, 62 px rows, facing the stage",
+        "sofa on each side wall",
+        "plants x4"
+      ]
+    }
+  ],
+  "signage": {
+    "style": "dark plaque #1F2429, 5px radius, amber accent bar #E8B04B, title Inter Bold 12.5px caps letter-spacing 1.4, subtitle Inter Medium 10px #B9C2CB",
+    "placement": "top-row signs on each room's own corridor wall face beside its door, 14 px clear of the door frame (left of the door for Office 1, Office 2, Brainstorm and Conference; right of it for Genesis, Sunrise and Spark), at the same height as the bottom row; bottom-row signs on each room's back wall face next to its entrance",
+    "labels": [
+      [
+        "OFFICE 1",
+        "Private"
+      ],
+      [
+        "OFFICE 2",
+        "Private"
+      ],
+      [
+        "BRAINSTORM",
+        "Moderators only"
+      ],
+      [
+        "CONFERENCE",
+        "14 seats"
+      ],
+      [
+        "GENESIS",
+        "6 seats"
+      ],
+      [
+        "SUNRISE",
+        "6 seats"
+      ],
+      [
+        "SPARK",
+        "8 seats"
+      ],
+      [
+        "TEAM SPACE",
+        "24 desks"
+      ],
+      [
+        "CAFÉ",
+        "Kitchen & games"
+      ],
+      [
+        "TOWN HALL",
+        "72 seats"
+      ]
+    ],
+    "brand": "OFFICE VIEW brand plate on the front of the reception desk, x 172-292, y 555-577; no logo sign on the corridor wall"
+  },
+  "materials": {
+    "oak": "light oak planks #DCBF93 family",
+    "oak_dark": "smoked oak #B08158 family",
+    "carpet_light": "#D3D8DF/#CED4DC 36px tiles",
+    "carpet_tiles": "#CBD0D6/#C6CBD2 40px tiles",
+    "carpet_dark": "#46566B/#425166 44px tiles",
+    "polished_concrete": "#EBE8E3 with 240x120 joints",
+    "terrazzo": "#F0ECE6 with mixed chips",
+    "walls": "interior #353B42, exterior #2A2F35",
+    "glass": "#D6EEF8→#F4FBFF with #8FB5C7 edge",
+    "walnut": "#8A5A38→#5F3A23",
+    "grass": "#93C286"
+  },
+  "open_items": [
+    "Company name/logo to replace YOUR COMPANY placeholder",
+    "Confirm 3rd top-left room is a private office (not a meeting room)"
+  ],
+  "view": "3/4 angled (oblique). Footprints in this file are floor positions; every horizontal wall shows its south face (60 px tall) directly below it, and furniture is drawn rising upward from its footprint.",
+  "wall_face_px": 60
+}

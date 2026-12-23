@@ -1,0 +1,14 @@
+node_modules
+map.json
+bun.lock
+# generated data
+plan/layout.json
+plan/geometry.json
+plan/floor-plan.svg
+plan/objects.json
+plan/desk-clean.json
+public/plan/*.json
+public/race/tracks/*.json
+# vendored third-party code, kept as shipped upstream
+public/race/vendor/*.js
+public/denoise/*.js
