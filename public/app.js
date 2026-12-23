@@ -754,7 +754,7 @@
   let actSent = 0 /* tells the server you are using the Office (at most once a minute, only with the tab in front), for the admin Activity page */
   const touchInput = () => {
     lastInput = Date.now()
-    if (!document.hidden && lastInput - actSent > 60000) {
+    if (!document.hidden && (lastInput - actSent > 60000 || $('stillHere'))) {
       actSent = lastInput
       send({ t: 'act' })
     }
@@ -766,6 +766,53 @@
   ;['keydown', 'pointerdown', 'pointermove'].forEach(ev =>
     addEventListener(ev, touchInput, { passive: true })
   )
+  /* "Still in the office?": the server asks a phone that has been idle (OFFICE_PHONE_IDLE_MS) and walks it out if nobody
+     answers. A call, or sound playing on this phone, counts as being here, so it is never asked mid-call. */
+  const stillHere = ms => {
+    if ($('stillHere')) return
+    const mins = Math.max(1, Math.round(ms / 60000))
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<div id="stillHere" role="alertdialog" aria-label="Still in the office?"><div class="modal-card"><h3>Still in the office?</h3><p>You'll leave the Office in ${mins} minute${mins === 1 ? '' : 's'} unless you tap.</p><button class="primary" id="btnStillHere">Yes, I'm here</button></div></div>`
+    )
+    $('btnStillHere').onclick = () => {
+      actSent = Date.now()
+      send({ t: 'act' })
+      $('stillHere')?.remove()
+    }
+    ping()
+    try {
+      navigator.vibrate?.([120, 80, 120])
+    } catch {}
+  }
+  let idledOut = false
+  const idleOut = () => {
+    idledOut = true
+    noReconnect = true
+    $('stillHere')?.remove()
+    ;[...pcs.keys()].forEach(id => closePeer(id, false))
+    dropMedia()
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<div id="kicked" role="alertdialog" aria-label="You left the Office"><div class="modal-card"><h3>You left the Office</h3><p>This phone was idle, so you stepped out. Open the Office again to come back.</p><button class="primary" onclick="location.reload()">Back to the office</button></div></div>'
+    )
+  }
+  addEventListener('visibilitychange', () => {
+    if (idledOut && !document.hidden) location.reload() // opening the Office again puts them straight back
+  })
+  if (PHONE)
+    setInterval(() => {
+      if (document.hidden && !phoneInCall()) return
+      const sound =
+        phoneInCall() ||
+        [...document.querySelectorAll('audio,video')].some(
+          e => !e.paused && !e.muted && e.srcObject
+        )
+      if (sound && Date.now() - actSent > 60000) {
+        actSent = Date.now()
+        send({ t: 'act' })
+      }
+    }, 30000)
   setInterval(() => {
     const p = me()
     if (p && p.presence === 'available' && Date.now() - lastInput > 3600000) {
@@ -1124,6 +1171,12 @@
           : `No answer from <b>${esc(firstName(m.name))}</b>`,
         { tone: m.result === 'answered' ? 'success' : 'info', icon: 'answer', ms: 6000 }
       )
+    } else if (m.t === 'stillhere') {
+      if (PHONE) stillHere(m.ms)
+    } else if (m.t === 'stillok') {
+      $('stillHere')?.remove()
+    } else if (m.t === 'idleout') {
+      idleOut()
     } else if (m.t === 'replaced') {
       noReconnect = true
       dropMedia()

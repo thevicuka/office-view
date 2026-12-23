@@ -507,6 +507,12 @@ export type ServerMessage =
   | { t: 'left'; id: number }
   /** `by: 'phone'`: the same account picked up a call on its phone, so this desktop let go. */
   | { t: 'replaced'; by?: 'phone' }
+  /** To a phone idle for OFFICE_PHONE_IDLE_MS: "Still in the office?" It leaves the Office unless it answers within `ms`. */
+  | { t: 'stillhere'; ms: number }
+  /** To a phone: it answered "Still in the office?" (or did anything), so the prompt closes. */
+  | { t: 'stillok' }
+  /** To a phone that did not answer "Still in the office?": it left the Office; opening it again rejoins. */
+  | { t: 'idleout' }
   /** To a phone: a desktop of the same account opened, so the avatar is the desktop's and this phone only gets alerts. */
   | { t: 'companion' }
   /** To a phone: the desktop of the same account closed (or handed over), so this phone is the person again. */

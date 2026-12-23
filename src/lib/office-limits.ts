@@ -33,6 +33,18 @@ export const graceFromEnv = (): number => {
   const v = Number(raw)
   return raw && Number.isFinite(v) && v >= 0 ? v : GRACE_MS
 }
+/**
+ * A phone with no activity this long (no tap or typing, not in a call, no audio playing) is asked "Still in the
+ * office?" (15 minutes; OFFICE_PHONE_IDLE_MS overrides it, 0 turns the check off). Laptops are never asked.
+ */
+export const PHONE_IDLE_MS = 15 * 60 * 1000
+/** How long a phone has to answer "Still in the office?" before it leaves the Office (2 minutes; OFFICE_PHONE_ASK_MS). */
+export const PHONE_ASK_MS = 2 * 60 * 1000
+export const msFromEnv = (name: string, fallback: number): number => {
+  const raw = process.env[name]?.trim()
+  const v = Number(raw)
+  return raw && Number.isFinite(v) && v >= 0 ? v : fallback
+}
 /** People online when the server stopped are held again on start if it stopped less than this long ago. */
 export const LIVE_MAX_AGE_MS = 2 * 60 * 1000
 /** A wave answered (they waved back or are coming over), or a ring from them, lets a phone Go to them for this long. */
