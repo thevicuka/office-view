@@ -107,6 +107,15 @@
               aria-label="Lock room"
             ></button>
             <button
+              class="tbtn fold hidden"
+              id="btnGuest"
+              type="button"
+              aria-label="Guest link"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="guestMenu"
+            ></button>
+            <button
               class="tbtn fold"
               id="btnInvite"
               type="button"
@@ -145,6 +154,7 @@
             <button class="tbtn icon fold" id="zoomIn" type="button" aria-label="Zoom in"></button>
           </div>
           <div id="moreMenu" class="menu hidden" role="menu" aria-label="More"></div>
+          <div id="guestMenu" class="menu hidden" role="menu" aria-label="Guest links"></div>
         </header>
         <div id="tiles"></div>
         <div id="voices" hidden aria-hidden="true"></div>

@@ -51,3 +51,15 @@ export const getIce = async (turn: TurnConfig): Promise<IceServer[]> => {
   }
   return STUN
 }
+
+/**
+ * Relay servers for one guest: a coturn credential of its own that ends when its link ends (4 hours at most).
+ * It is derived from the secret, stored nowhere, and named by link and guest number only (never a name).
+ * Only the coturn kind is used for guests; any other setup gives them STUN alone.
+ */
+export const guestIce = (turn: TurnConfig, tag: string, until: number): IceServer[] => {
+  if (!turn.urls.length || !turn.secret) return STUN
+  const username = `${Math.ceil(until / 1000)}:${tag}`
+  const credential = createHmac('sha1', turn.secret).update(username).digest('base64')
+  return [...STUN, { urls: turn.urls, username, credential }]
+}

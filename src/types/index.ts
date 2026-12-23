@@ -110,6 +110,10 @@ export interface Player {
   lg?: number
   /** Last meeting create/edit/cancel/RSVP time (ms), for the rate limit. */
   lmt?: number
+  /** Last guest link made (ms), for the rate limit. */
+  lgl?: number
+  /** Someone outside the team on a guest link: in one room's call only, never saved anywhere. */
+  guest?: boolean
 }
 
 export type PublicPlayer = Omit<Player, 'token'>
@@ -417,6 +421,8 @@ export type ClientMessage =
     >
   | Incoming<'chat', 'text' | 'files'>
   | Incoming<'chathist'>
+  /** Guest links for the room I am in: create one, list them, or end one (`id`). */
+  | Incoming<'glink', 'op' | 'id'>
   | Incoming<'goals', 'goals'>
   | Incoming<'claim', 'desk'>
   | Incoming<'unclaim', 'desk'>
@@ -525,6 +531,20 @@ export type ServerMessage =
   | { t: 'move'; id: number; x: number; y: number }
   | { t: 'locks'; locks: LockState }
   | { t: 'notice'; text: string }
+  /** Guest links of the room I am in (members only). `url` only on links I made. */
+  | { t: 'glinks'; room: string; links: GuestLinkInfo[]; made?: string; url?: string }
+  /** To a guest's page only. */
+  | {
+      t: 'gwelcome'
+      id: number
+      name: string
+      room: string
+      until: number
+      iceServers: IceServer[]
+    }
+  | { t: 'groster'; people: GuestPeer[] }
+  | { t: 'gend'; why: string }
+  | { t: 'gerror'; text: string }
   /** Someone turned your mic off. You can turn it back on yourself. */
   | { t: 'muted'; by: string }
   | { t: 'knock'; id: number; name: string; room: string }
@@ -581,3 +601,26 @@ export type ServerMessage =
   | { t: 'mok'; id: string; action: 'create' | 'update' | 'cancel' | 'rsvp' }
   /** Everyone who can be invited: the team plus anyone online. */
   | { t: 'mpeople'; people: { oid: string; name: string; avatar: Avatar | null }[] }
+
+/** A guest link as members see it in the room's list. */
+export interface GuestLinkInfo {
+  id: string
+  byName: string
+  until: number
+  guests: number
+  mine: boolean
+  /** May end it: the member who made it, and the admins. */
+  can: boolean
+  url?: string
+}
+
+/** Someone in the call, as a guest's page sees them. */
+export interface GuestPeer {
+  id: number
+  name: string
+  mic: boolean
+  cam: boolean
+  scr: boolean
+  guest: boolean
+  avatar?: Avatar
+}

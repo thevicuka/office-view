@@ -194,20 +194,21 @@ It works, but you take on more:
 
 Everything is set with environment variables, in `.env` or in `docker-compose.yml`. [`.env.example`](.env.example) lists every one with a comment. The ones you will most likely want:
 
-| Variable                                   | What it does                                                                                                                    |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_NAME`                                 | Name shown in the title, sign-in page and recordings folder. Default `Office View`.                                             |
-| `HOST`, `OFFICE_BIND`                      | Where the server (`HOST`) or the Docker port (`OFFICE_BIND`) listens. `127.0.0.1` keeps it to this machine.                     |
-| `COOKIE_SECURE=1`                          | Use when the office is served over HTTPS.                                                                                       |
-| `OFFICE_GRACE_MS`                          | How long someone whose connection dropped stays on the map before they count as gone. Default `45000` (45 s); `0` turns it off. |
-| `SESSION_SECRET`                           | Signs session cookies. Unset: one is made on first start and kept in the data folder. Changing it signs everyone out.           |
-| `MODERATORS`                               | Usernames or emails, comma separated. Moderators record meetings, mute people in a call and assign desks.                       |
-| `OWNERS`                                   | Usernames or emails, comma separated. Only these people can open the admin area (access requests and activity). Empty: nobody.  |
-| `TURN_URLS`, `TURN_SECRET`                 | Your own TURN server ([coturn](https://github.com/coturn/coturn)), so calls work across different networks.                     |
-| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN`      | Or use Cloudflare's managed TURN instead.                                                                                       |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: save meeting recordings to Google Drive.                                                                              |
-| `BASE_PATH`                                | Serve the office under a path such as `/office`.                                                                                |
-| `TRUST_PROXY_HOPS`                         | Number of reverse proxies in front of the server. Leave unset (0) when there is none.                                           |
+| Variable                                   | What it does                                                                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_NAME`                                 | Name shown in the title, sign-in page and recordings folder. Default `Office View`.                                                    |
+| `HOST`, `OFFICE_BIND`                      | Where the server (`HOST`) or the Docker port (`OFFICE_BIND`) listens. `127.0.0.1` keeps it to this machine.                            |
+| `COOKIE_SECURE=1`                          | Use when the office is served over HTTPS.                                                                                              |
+| `OFFICE_GRACE_MS`                          | How long someone whose connection dropped stays on the map before they count as gone. Default `45000` (45 s); `0` turns it off.        |
+| `SESSION_SECRET`                           | Signs session cookies. Unset: one is made on first start and kept in the data folder. Changing it signs everyone out.                  |
+| `MODERATORS`                               | Usernames or emails, comma separated. Moderators record meetings, mute people in a call and assign desks.                              |
+| `OWNERS`                                   | Usernames or emails, comma separated. Only these people can open the admin area (access requests and activity). Empty: nobody.         |
+| `GUEST_URL`                                | Public address for temporary guest links, e.g. `https://meet.example.com`. Unset: off. See [docs/guest-links.md](docs/guest-links.md). |
+| `TURN_URLS`, `TURN_SECRET`                 | Your own TURN server ([coturn](https://github.com/coturn/coturn)), so calls work across different networks.                            |
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN`      | Or use Cloudflare's managed TURN instead.                                                                                              |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: save meeting recordings to Google Drive.                                                                                     |
+| `BASE_PATH`                                | Serve the office under a path such as `/office`.                                                                                       |
+| `TRUST_PROXY_HOPS`                         | Number of reverse proxies in front of the server. Leave unset (0) when there is none.                                                  |
 
 ### Accounts and roles
 

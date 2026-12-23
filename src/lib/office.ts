@@ -35,11 +35,24 @@ import {
 import { isOwner as isOfficeOwner } from '@/lib/owners'
 import { jsonFile, readJson, writeJsonAtomic } from '@/lib/store'
 import { ACTIVE_MS, type Mark, type Seen } from '@/lib/activity'
+import {
+  cleanGuestName,
+  createGuestLinks,
+  createLimiter,
+  GUEST_EMPTY_MS,
+  GUESTS_PER_LINK,
+  LINKS_PER_ROOM,
+  type GuestEndReason,
+  type GuestLink,
+} from '@/lib/guests'
 import type {
   Account,
   Avatar,
   ChatLog,
   ChatMessage,
+  GuestLinkInfo,
+  GuestPeer,
+  IceServer,
   Claims,
   ClientMessage,
   DeskClaim,
@@ -123,6 +136,12 @@ export const createOffice = (
     publicUrl?: string
     /** Signs the .ics links in emails. Unset: a random key, so links in emails end at a restart. */
     calKey?: string
+    /** The address a guest link opens (https://meet.example.com/g#token). Unset: guest links are off. */
+    guestUrl?: (token: string) => string
+    /** Relay (TURN) servers for a guest: credentials for this guest only, ending when its link ends. */
+    guestIce?: (tag: string, until: number) => Promise<IceServer[]>
+    /** Encrypts the guest links handed to the next process on a restart. Unset: links end at a restart. */
+    guestKey?: Buffer | null
   } = {}
 ) => {
   const publicUrl = (opts.publicUrl ?? 'http://localhost').replace(/\/+$/, '')
@@ -228,6 +247,7 @@ export const createOffice = (
   const openedAt = new WeakMap<WebSocket, number>()
 
   const remember = (p: Player) =>
+    !p.guest &&
     lastSeen.set(p.token, {
       x: p.x,
       y: p.y,
@@ -497,7 +517,11 @@ export const createOffice = (
     )
 
   const send = (ws: WebSocket | undefined, msg: ServerMessage): void => {
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg))
+    if (!ws || ws.readyState !== 1) return
+    const gid = guestSock.get(ws)
+    // a guest's page gets only its own call: everything else on the office line is dropped (toGuest)
+    if (gid !== undefined) return toGuest(ws, gid, msg)
+    ws.send(JSON.stringify(msg))
   }
   const broadcast = (msg: ServerMessage, except?: number): void => {
     sockets.forEach((ws, id) => {
@@ -1107,7 +1131,9 @@ export const createOffice = (
       const oid = oidOf(tokenOf(a))
       out.set(oid, { oid, name: a.name, avatar: a.avatar })
     })
-    players.forEach(p => out.set(p.oid, { oid: p.oid, name: p.name, avatar: p.avatar }))
+    players.forEach(p => {
+      if (!p.guest) out.set(p.oid, { oid: p.oid, name: p.name, avatar: p.avatar })
+    })
     return out
   }
   const nameMap = () => new Map([...people().values()].map(p => [p.oid, p.name]))
@@ -1983,7 +2009,7 @@ export const createOffice = (
     phones.forEach(p => {
       const room = roomAt(p.x, p.y)
       players.forEach(q => {
-        if (q.phone || q.id === p.id || !sockets.has(q.id)) return
+        if (q.phone || q.guest || q.id === p.id || !sockets.has(q.id)) return
         const key = p.id + '-' + q.id
         const same = room !== null && roomAt(q.x, q.y) === room
         const d = Math.hypot(p.x - q.x, p.y - q.y)
@@ -2056,6 +2082,10 @@ export const createOffice = (
         res.organizer === me.oid ? undefined : me.name
       )
       if (res.started && locks.has(res.room)) broadcast({ t: 'locks', locks: lockState() })
+      const cancelled = res.id
+      guestLinks.links.forEach(l => {
+        if (l.meetingId === cancelled) endLink(l, 'deleted')
+      })
     }
     if (m.t === 'mupdate' && prev) {
       // calendars follow the edit: changed details to everyone still on it, invites to new
@@ -2368,9 +2398,12 @@ export const createOffice = (
         // history is only sent to someone standing in that room right now (so locked rooms stay private)
         const room = roomAt(me.x, me.y)
         const saved = isPrivate(room)
-        send(ws, { t: 'history', room, saved, msgs: saved ? chatLog[room] || [] : [] })
+        send(ws, { t: 'history', room, saved, msgs: saved ? roomHistory(room) : [] })
         return
       }
+      case 'glink':
+        handleGuestLink(ws, me, m)
+        return
       case 'goals': {
         if (!Array.isArray(m.goals) || !isAdmin(me)) return
         goals = m.goals
@@ -2457,6 +2490,7 @@ export const createOffice = (
         if (now - (me.lw || 0) < 1500) return
         me.lw = now
         let to = m.to !== undefined ? players.get(Number(m.to)) : undefined
+        if (to?.guest) to = undefined // a guest gets no waves, alerts or Slack notes
         // A desk card waves at its owner by public id: online, it is a normal wave; away, it waits for them.
         const wanted = typeof m.oid === 'string' ? m.oid : ''
         if (!to && wanted && wanted !== me.oid) {
@@ -2527,6 +2561,10 @@ export const createOffice = (
             t: 'notice',
             text: 'Recording works in the offices and meeting rooms, not out here',
           })
+          return
+        }
+        if (guestsIn(room).length) {
+          send(ws, { t: 'notice', text: 'Recording is off while a guest is in the call' })
           return
         }
         const r = recordings.start(room, roomName(room), { id: me.id, name: me.name })
@@ -2626,6 +2664,386 @@ export const createOffice = (
         return
       }
     }
+  }
+
+  // ---- Guest links ------------------------------------------------------------------------------
+  // A member in a meeting room makes a link; someone outside the team opens it on the public guest
+  // address, types a name and is placed in that room's call. The guest is a player like anyone in the
+  // room (so every member page calls them the usual way) but their socket only ever receives their own
+  // call: the people in it, signalling, the room chat from when they arrived, and the end. Nothing about
+  // a guest is saved: no positions, no activity, no meeting invites, no recordings, no Slack or alerts.
+  // The link dies when the room has had no member for a minute, when it is ended, when a live meeting
+  // it was made in is deleted, or after 4 hours; then its guests are cut off and their chat is deleted.
+  interface GuestConn {
+    ws: WebSocket
+    link: string
+    room: string
+    joinedAt: number
+    roster: string
+  }
+  const guestLinks = createGuestLinks(now)
+  const guestEmptyMs = (config.testMode && Number(process.env.GUEST_EMPTY_MS)) || GUEST_EMPTY_MS
+  const GUEST_FILE = join(config.dataDir, 'guests.live')
+  const guestOf = new Map<number, GuestConn>()
+  const guestSock = new WeakMap<WebSocket, number>()
+  const guestsOn = (link: string) => [...guestOf.values()].filter(g => g.link === link).length
+  const guestsIn = (room: string | null) =>
+    [...guestOf.entries()].filter(([, g]) => g.room === room).map(([id]) => id)
+  /** Rooms a guest may be brought into: the private (meeting) rooms. */
+  const guestRoom = (room: string | null): room is string => isPrivate(room)
+  const canEndAnyLink = (p: Player) => isAdmin(p) || isOwnerPlayer(p) || canRecord(p)
+  const raw = (ws: WebSocket, msg: ServerMessage) => {
+    if (ws.readyState === 1) ws.send(JSON.stringify(msg))
+  }
+  const chatView = (m: ChatMessage & { guest?: boolean }, gid: number) => ({
+    t: 'chat' as const,
+    id: m.id,
+    name: m.name,
+    text: m.text || (m.files?.length ? '(shared a file)' : ''),
+    at: m.at,
+    mine: m.id === gid,
+    guest: !!m.guest,
+  })
+  /** A room's chat for members: what is saved, plus what guests said (memory only), in time order. */
+  const roomHistory = (room: string): ChatMessage[] =>
+    [...(chatLog[room] || []), ...(guestLinks.chatIn(room) as unknown as ChatMessage[])].sort(
+      (a, b) => a.at - b.at
+    )
+  const rosterOf = (gid: number): GuestPeer[] => {
+    const me = players.get(gid)
+    if (!me) return []
+    const room = roomAt(me.x, me.y)
+    return [...players.values()]
+      .filter(q => q.id !== gid && roomAt(q.x, q.y) === room && !(q.phone && !q.pcall))
+      .map(q => ({
+        id: q.id,
+        name: q.name,
+        mic: !!q.mic,
+        cam: !!q.cam,
+        scr: !!q.scr,
+        guest: !!q.guest,
+        avatar: q.avatar,
+      }))
+  }
+  const rosterDue = new Set<number>()
+  const sendRoster = (gid: number) => {
+    const g = guestOf.get(gid)
+    if (!g) return
+    const people = rosterOf(gid)
+    const key = JSON.stringify(people)
+    if (key === g.roster) return
+    g.roster = key
+    raw(g.ws, { t: 'groster', people })
+  }
+  const rosterSoon = (gid: number) => {
+    if (rosterDue.has(gid)) return
+    rosterDue.add(gid)
+    setTimeout(() => {
+      rosterDue.delete(gid)
+      sendRoster(gid)
+    }, 50)
+  }
+  /** The filter on everything the office sends to a guest's socket. */
+  const toGuest = (ws: WebSocket, gid: number, msg: ServerMessage): void => {
+    const g = guestOf.get(gid)
+    if (!g) return
+    switch (msg.t) {
+      case 'signal':
+        if (rosterOf(gid).some(q => q.id === msg.from)) raw(ws, msg)
+        return
+      case 'resync':
+      case 'muted':
+      case 'gwelcome':
+      case 'groster':
+      case 'gend':
+      case 'gerror':
+        raw(ws, msg)
+        return
+      case 'chat':
+        if (msg.room === g.room) raw(ws, chatView(msg as unknown as ChatMessage, gid) as never)
+        return
+      case 'history':
+        if (msg.room === g.room)
+          raw(ws, {
+            t: 'history',
+            room: g.room,
+            saved: true,
+            msgs: roomHistory(g.room)
+              .filter(m => m.at >= g.joinedAt)
+              .map(m => chatView(m, gid)) as never,
+          })
+        return
+      case 'joined':
+      case 'left':
+      case 'move':
+      case 'profile':
+        rosterSoon(gid)
+        return
+      default:
+        return // the map, other rooms, meetings, people, locks, games, recordings: never for a guest
+    }
+  }
+  const linkInfo = (l: GuestLink, me: Player): GuestLinkInfo => ({
+    id: l.id,
+    byName: l.byName,
+    until: l.expiresAt,
+    guests: guestsOn(l.id),
+    mine: l.by === me.oid,
+    can: l.by === me.oid || canEndAnyLink(me),
+    ...(l.by === me.oid && opts.guestUrl ? { url: opts.guestUrl(l.token) } : {}),
+  })
+  const sendLinks = (ws: WebSocket, me: Player, made?: GuestLink) => {
+    const room = roomAt(me.x, me.y)
+    send(ws, {
+      t: 'glinks',
+      room: room ?? '',
+      links: guestRoom(room) ? guestLinks.inRoom(room).map(l => linkInfo(l, me)) : [],
+      ...(made && opts.guestUrl ? { made: made.id, url: opts.guestUrl(made.token) } : {}),
+    })
+  }
+  /** Tells every member in the room what guest links it has now. */
+  const pushLinks = (room: string) =>
+    [...players.values()].forEach(p => {
+      if (!p.guest && roomAt(p.x, p.y) === room) {
+        const ws = sockets.get(p.id)
+        if (ws) sendLinks(ws, p)
+      }
+    })
+  const handleGuestLink = (ws: WebSocket, me: Player, m: ClientMessage) => {
+    if (m.t !== 'glink' || me.guest) return
+    const room = roomAt(me.x, me.y)
+    if (m.op === 'list') return sendLinks(ws, me)
+    if (m.op === 'end') {
+      const l = guestLinks.links.get(String(m.id ?? ''))
+      if (!l || !(l.by === me.oid || canEndAnyLink(me))) {
+        send(ws, {
+          t: 'notice',
+          text: 'Only the person who made that link, or an admin, can end it',
+        })
+        return
+      }
+      endLink(l, 'revoked')
+      return sendLinks(ws, me)
+    }
+    if (m.op !== 'create') return
+    if (!opts.guestUrl) return send(ws, { t: 'notice', text: 'Guest links are not set up here' })
+    if (!guestRoom(room))
+      return send(ws, {
+        t: 'notice',
+        text: 'Guest links work in meeting rooms. Walk into one first',
+      })
+    if (me.phone && !me.pcall) return send(ws, { t: 'notice', text: 'Join the call first' })
+    const t = now()
+    if (t - (me.lgl || 0) < 2000) return
+    me.lgl = t
+    if (guestLinks.inRoom(room).length >= LINKS_PER_ROOM)
+      return send(ws, {
+        t: 'notice',
+        text: `This room already has ${LINKS_PER_ROOM} guest links. End one first`,
+      })
+    const live = meetings.visible().find(mt => mt.room === room && meetings.isLive(mt, t))
+    const l = guestLinks.create(room, me.oid, me.name, live?.id)
+    console.log(`guest link ${l.id} made in ${room}`)
+    sendLinks(ws, me, l)
+    pushLinks(room)
+  }
+  /** A guest leaves the map and the call for good (nothing about them is remembered). */
+  const dropGuest = (gid: number, code?: number, why?: string) => {
+    const g = guestOf.get(gid)
+    guestOf.delete(gid)
+    rosterDue.delete(gid)
+    if (g) {
+      guestSock.delete(g.ws)
+      if (why) raw(g.ws, { t: 'gend', why })
+      try {
+        g.ws.close(code ?? 1000)
+      } catch {
+        // already closed
+      }
+    }
+    if (!players.has(gid)) return
+    players.delete(gid)
+    sockets.delete(gid)
+    lastAct.delete(gid)
+    broadcast({ t: 'left', id: gid })
+    if (g) pushLinks(g.room)
+  }
+  const endLink = (l: GuestLink, why: GuestEndReason) => {
+    for (const [gid, g] of [...guestOf.entries()]) if (g.link === l.id) dropGuest(gid, 4000, why)
+    const hadChat = guestLinks.chat.some(c => c.link === l.id)
+    guestLinks.remove(l.id)
+    if (hadChat)
+      toRoom(l.room, { t: 'history', room: l.room, saved: true, msgs: roomHistory(l.room) })
+    console.log(`guest link ${l.id} ended (${why})`)
+    pushLinks(l.room)
+  }
+  /** Ends links whose time is up, whose room has had no member for a minute, or whose meeting was deleted. */
+  const tickGuests = () => {
+    const t = now()
+    for (const l of [...guestLinks.links.values()]) {
+      if (t >= l.expiresAt) {
+        endLink(l, 'expired')
+        continue
+      }
+      const mt = l.meetingId ? meetings.get(l.meetingId) : undefined
+      if (l.meetingId && (!mt || mt.cancelled)) {
+        endLink(l, 'deleted')
+        continue
+      }
+      const member = [...players.values()].some(
+        p =>
+          !p.guest &&
+          roomAt(p.x, p.y) === l.room &&
+          (sockets.has(p.id) || inGrace.has(p.id)) &&
+          !(p.phone && !p.pcall)
+      )
+      if (member) l.emptySince = undefined
+      else if (l.emptySince === undefined) l.emptySince = t
+      else if (t - l.emptySince >= guestEmptyMs) endLink(l, 'ended')
+    }
+  }
+  const guestTimer = setInterval(tickGuests, 1000)
+  guestTimer.unref?.()
+  {
+    const n = guestLinks.restore(GUEST_FILE, opts.guestKey ?? null)
+    if (n) console.log(`restart: ${n} guest link${n === 1 ? '' : 's'} carried over`)
+  }
+
+  /** Limits per guest socket: one join try per 2 s, 120 messages a second, one chat line per 0.5 s. */
+  const guestMsgs = createLimiter(120, 1000)
+  /**
+   * A socket on the guest address. It can do nothing until it joins with a live link token and a name;
+   * after that only signalling, chat, its mic/camera state and leaving.
+   */
+  const onGuestConnection = (ws: WebSocket, tries: { ok: () => boolean; bad: () => void }) => {
+    ws.on('error', () => {})
+    let gid: number | undefined
+    let lastJoin = 0
+    let lastChat = 0
+    const sockKey = randomBytes(8).toString('hex')
+    ws.on('message', async (data: RawData) => {
+      if (!guestMsgs.hit(sockKey)) return ws.close(1008)
+      let m: Record<string, unknown>
+      try {
+        const v: unknown = JSON.parse(String(data))
+        if (!isRecord(v) || typeof v.t !== 'string') return
+        m = v
+      } catch {
+        return
+      }
+      if (gid === undefined) {
+        if (m.t !== 'gjoin' || now() - lastJoin < 2000) return
+        lastJoin = now()
+        if (!tries.ok()) {
+          raw(ws, {
+            t: 'gerror',
+            text: 'Too many tries. Wait a few minutes and open the link again.',
+          })
+          return ws.close(1008)
+        }
+        const l = guestLinks.byToken(m.token)
+        if (!l) {
+          tries.bad()
+          raw(ws, { t: 'gend', why: 'expired' })
+          return ws.close(4000)
+        }
+        const name = cleanGuestName(m.name)
+        if (!name) return raw(ws, { t: 'gerror', text: 'Type your name to join' })
+        if (guestsOn(l.id) >= GUESTS_PER_LINK)
+          return raw(ws, {
+            t: 'gerror',
+            text: 'This call already has as many guests as one link allows.',
+          })
+        const room = map.rooms.find(r => r.id === l.room)
+        if (!room) return
+        const token = `guest:${randomBytes(16).toString('hex')}`
+        const spot =
+          nearestFree(room.spot[0] * tile + tile / 2, room.spot[1] * tile + tile / 2) ??
+          ({ x: room.spot[0] * tile + tile / 2, y: room.spot[1] * tile + tile / 2 } as const)
+        const p: Player = {
+          id: nextId++,
+          token,
+          oid: oidOf(token),
+          name: `Guest · ${name}`,
+          avatar: cleanAvatar({}),
+          x: spot.x,
+          y: spot.y,
+          presence: 'available',
+          status: '',
+          mic: false,
+          cam: false,
+          guest: true,
+        }
+        // credentials for the relay first: if the link died meanwhile, nobody is added
+        const iceServers = opts.guestIce
+          ? await opts.guestIce(`guest-${l.id}-${p.id}`, l.expiresAt)
+          : []
+        if (!guestLinks.links.has(l.id) || ws.readyState !== 1) return ws.close(4000)
+        gid = p.id
+        guestOf.set(p.id, { ws, link: l.id, room: l.room, joinedAt: now(), roster: '' })
+        guestSock.set(ws, p.id)
+        players.set(p.id, p)
+        sockets.set(p.id, ws)
+        recordings?.stop(l.room, null, 'A guest joined the call')
+        raw(ws, {
+          t: 'gwelcome',
+          id: p.id,
+          name,
+          room: roomName(l.room),
+          until: l.expiresAt,
+          iceServers,
+        })
+        broadcast({ t: 'joined', player: toPublic(p) }, p.id)
+        sendRoster(p.id)
+        pushLinks(l.room)
+        console.log(`guest joined on link ${l.id}`)
+        return
+      }
+      const me = players.get(gid)
+      const g = guestOf.get(gid)
+      if (!me || !g) return
+      switch (m.t) {
+        case 'signal': {
+          const to = Number(m.to)
+          if (!rosterOf(gid).some(q => q.id === to)) return
+          send(sockets.get(to), { t: 'signal', from: gid, data: m.data })
+          return
+        }
+        case 'chat': {
+          const text = clip(m.text, 1000).trim()
+          if (!text || now() - lastChat < 500) return
+          lastChat = now()
+          const msg = {
+            id: gid,
+            by: me.oid,
+            name: me.name,
+            av: me.avatar,
+            room: g.room,
+            text,
+            at: Date.now(),
+            guest: true,
+          }
+          guestLinks.addChat({ link: g.link, room: g.room, msg })
+          toRoom(g.room, { t: 'chat', ...msg })
+          return
+        }
+        case 'chathist':
+          toGuest(ws, gid, { t: 'history', room: g.room, saved: true, msgs: [] })
+          return
+        case 'profile': {
+          if (m.mic !== undefined) me.mic = !!m.mic
+          if (m.cam !== undefined) me.cam = !!m.cam
+          broadcast({ t: 'profile', player: toPublic(me) })
+          return
+        }
+        case 'bye':
+          dropGuest(gid, 1000)
+          return
+      }
+    })
+    ws.on('close', () => {
+      if (gid !== undefined && guestOf.get(gid)?.ws === ws) dropGuest(gid)
+    })
   }
 
   /** What the phone open alongside a desktop may send (the rest belongs to the desktop, which has the avatar). */
@@ -2779,7 +3197,7 @@ export const createOffice = (
       at: Date.now(),
       nextId,
       players: [...players.values()]
-        .filter(p => !testPlayers.has(p))
+        .filter(p => !testPlayers.has(p) && !p.guest)
         .map(p => ({ ...p, accountId: accountIds.get(p), parkedUntil: parked.get(p.id) })),
     })
 
@@ -2800,7 +3218,7 @@ export const createOffice = (
   const activityNow = (): Seen[] => {
     const t = now()
     const live = meetings.visible().filter(mt => meetings.isLive(mt, t))
-    const on = [...players.values()].filter(p => sockets.has(p.id))
+    const on = [...players.values()].filter(p => sockets.has(p.id) && !p.guest)
     const rank: Record<Mark, number> = { i: 1, a: 2, c: 3, m: 4 }
     const best = new Map<string, Seen>()
     for (const p of on) {
@@ -2834,6 +3252,11 @@ export const createOffice = (
     calendarFile,
     liveMeetings: () => meetings.visible().filter(mt => meetings.isLive(mt)),
     onConnection,
+    onGuestConnection,
+    /** Ends guest links that are due now (tests; the server also checks every second). */
+    tickGuests,
+    /** Guest links alive right now (tests and the shutdown check). */
+    guestLinkCount: () => guestLinks.links.size,
     recordings,
     chatFiles,
     /** The public id of this account's person standing in `room` ('' = outside every room); null when nobody is.
@@ -2893,6 +3316,7 @@ export const createOffice = (
       ),
     /** Writes everything that is saved to disk now. The shutdown hook calls it before exiting. */
     flush: () => {
+      guestLinks.save(GUEST_FILE, opts.guestKey ?? null)
       try {
         saveLive()
       } catch (err) {
