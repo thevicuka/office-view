@@ -25,7 +25,7 @@ const pageGlobals = Object.fromEntries(
 
 export default defineConfig([
   // Vendored third-party code is kept exactly as shipped upstream.
-  globalIgnores(['node_modules', 'public/race/vendor', 'public/denoise']),
+  globalIgnores(['node_modules', 'public/race/vendor', 'public/vendor', 'public/denoise']),
   {
     files: ['**/*.ts'],
     extends: [js.configs.recommended, tseslint.configs.recommended],

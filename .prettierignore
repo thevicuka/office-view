@@ -12,3 +12,6 @@ public/race/tracks/*.json
 # vendored third-party code, kept as shipped upstream
 public/race/vendor/*.js
 public/denoise/*.js
+
+# third-party browser builds
+public/vendor
