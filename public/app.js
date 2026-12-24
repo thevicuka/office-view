@@ -1062,6 +1062,7 @@
         toast('Back online', '#3ddc97')
       }
       if (same && myId) {
+        if (m.sfu) sfuCfg = m.sfu
         resumed(m, restarted)
         return
       } /* the same session: nothing to tear down, nobody rejoins */
@@ -1078,7 +1079,9 @@
         }) /* a reloaded page: calls to the old page start fresh at once */
       if (Recorder.active()) Recorder.stop()
       players.clear()
+      sfuLeave()
       ;[...pcs.keys()].forEach(id => closePeer(id, false))
+      sfuCfg = m.sfu || { on: false, min: 0 }
       myId = m.id
       myOid = m.oid
       isAdmin = !!m.admin
@@ -1115,6 +1118,7 @@
     else if (m.t === 'signedout') toSignIn()
     else if (m.t === 'replaced' && m.by === 'phone') {
       noReconnect = true
+      sfuLeave()
       ;[...pcs.keys()].forEach(id => closePeer(id, false))
       dropMedia()
       document.body.insertAdjacentHTML(
@@ -1125,6 +1129,7 @@
       companion = true
       stopRing()
       phoneHangup()
+      sfuLeave()
       ;[...pcs.keys()].forEach(id => closePeer(id, false))
       toast(
         'The Office is open on your computer, so you are there. Calls, waves and chat still reach this phone.',
@@ -1309,6 +1314,7 @@
         }
       }
     } else if (m.t === 'signal') onSignal(m.from, m.data)
+    else if (m.t === 'sfu') sfuTicket(m)
     else if (m.t === 'rec') {
       if (m.on) {
         recOn = true
@@ -4689,6 +4695,7 @@
       const t = pc.getTransceivers()[SCR]
       if (t) t.sender.replaceTrack(track).catch(() => {})
     })
+    if (typeof sfuPublish === 'function') sfuPublish()
   }
   /* a share never outlives its meeting: walk away (or everyone leaves) for 3 s and it stops */
   setInterval(() => {
@@ -4751,6 +4758,7 @@
           t.sender.replaceTrack(track).catch(() => {})
       })
     )
+    if (typeof sfuPublish === 'function') sfuPublish()
   }
 
   // ---- voice quality: send boost, speaking indicator, mic level, autoplay unlock, Opus tuning ----------
@@ -5354,6 +5362,10 @@
   const inMyMeeting = id => myMeeting().some(q => q.id === id)
   async function onSignal(from, d, waited) {
     try {
+      if (pcs.get(from)?.sfu || (sfuHas(from) && !(d.sdp && d.sdp.type === 'answer'))) {
+        if (d.sdp && d.sdp.type === 'offer') sig(from, { bye: true })
+        return
+      } /* we are both in the SFU call: no mesh link */
       if (d.bye) {
         heldOffers.delete(from)
         return closePeer(from, false)
@@ -5457,16 +5469,28 @@
       wasPlayer = pl
     }
     if (companion) {
+      if (sfu.room) sfuLeave()
       ;[...pcs.keys()].forEach(id => closePeer(id, false))
       return
     }
     /* the desktop has the call */ trackMeeting()
+    sfuSync()
     const want = new Set(
       myMeeting()
         .filter(q => q.id !== myId)
         .map(q => q.id)
     )
-    /* game crowd: two people who both send nothing need no link */
+    /* people in my SFU call are reached through it (a stand-in peer); everyone else in the meeting keeps a mesh link */
+    const viaSfu = new Set([...want].filter(id => sfuHas(id)))
+    viaSfu.forEach(id => {
+      want.delete(id)
+      const pr = pcs.get(id)
+      if (!pr || !pr.sfu) sfuPeer(id, true)
+    })
+    ;[...pcs].forEach(([id, pr]) => {
+      if (pr.sfu && !viaSfu.has(id)) closePeer(id, false)
+    })
+    /* game crowd on mesh (SFU off or not reached yet): two people who both send nothing need no link */
     {
       const wall = Date.now()
       players.forEach(q => {
@@ -5507,13 +5531,342 @@
       if (!pcs.has(id) && myId < id) callPeer(id)
     })
     ;[...pcs.keys()].forEach(id => {
-      if (!want.has(id)) closePeer(id)
+      if (!want.has(id) && !viaSfu.has(id)) closePeer(id)
     })
   }
   setInterval(syncPeers, 800)
   setInterval(() => {
     if (myId) renderUI()
   }, 1500)
+
+  // ---- server-relayed calls (SFU) -----------------------------------------------------------
+  // A mesh call makes every person upload to every other person, which breaks at around 11 people.
+  // From sfuCfg.min people (5) a call goes through your own LiveKit server: each person
+  // uploads once, the server forwards. 2 to 4 stay mesh. Remote people still live in `pcs` (as peers with
+  // `sfu: true`), so tiles, voices, the speaking ring, volume and recording work the same either way.
+  // Anyone not (yet) in the SFU call keeps a mesh link, so a group that is half switched still hears everyone.
+  let sfuCfg = { on: false, min: 0 } // from the server's welcome (OFFICE_SFU, SFU_MIN)
+  const sfu = {
+    room: null,
+    lk: null,
+    live: '',
+    low: 0,
+    bad: new Map(),
+    pubs: {},
+    tracks: new Map(),
+    chain: Promise.resolve(),
+  }
+  let lkLib = null
+  const loadLk = () =>
+    lkLib
+      ? Promise.resolve(lkLib)
+      : new Promise((ok, no) => {
+          const s = document.createElement('script')
+          s.src = 'vendor/livekit-client.umd.js'
+          s.onload = () => {
+            lkLib = window.LivekitClient
+            if (lkLib) ok(lkLib)
+            else no(new Error('livekit'))
+          }
+          s.onerror = () => {
+            s.remove()
+            no(new Error('livekit'))
+          }
+          document.head.appendChild(s)
+        })
+  /* the call's name: "<room>~all" for a private room (one room-wide meeting), "<room>~g<lowest id>" for a group out in the open */
+  function callName() {
+    const p = me()
+    if (!p) return null
+    const rid = roomIdAt(p.x, p.y) || 'open',
+      r = ROOMS[rid]
+    return rid + '~' + (r && r.private ? 'all' : 'g' + Math.min(...myMeeting().map(q => q.id)))
+  }
+  /* the SFU call this page should be in now, or null for mesh. Under the threshold it stays for 15 s, so a call does not flap at the edge */
+  function sfuWanted() {
+    if (!sfuCfg.on || companion || !myId || !ws || ws.readyState !== 1) return null
+    const p = me()
+    if (!p || offCall(p)) return null
+    const n = myMeeting().length,
+      name = callName()
+    if (!name) return null
+    const bad = sfu.bad.get(name)
+    if (bad && performance.now() - bad < 60000) return null
+    if (n >= sfuCfg.min) {
+      sfu.low = 0
+      return name
+    }
+    if (sfu.room && n >= 2) {
+      sfu.low = sfu.low || performance.now()
+      if (performance.now() - sfu.low < 15000) return sfu.room
+    }
+    sfu.low = 0
+    return null
+  }
+  /* true while my call is carried by the SFU (game voice uses this to leave the media to it) */
+  const sfuActive = () => !!(sfu.lk && sfu.live && sfu.live === sfu.room)
+  const sfuHas = id =>
+    !!(sfu.lk && sfu.live && sfu.lk.remoteParticipants && sfu.lk.remoteParticipants.has(String(id)))
+  function sfuSync() {
+    const want = sfuWanted()
+    if (want === sfu.room) return
+    if (sfu.room) sfuLeave()
+    if (want) {
+      sfu.room = want
+      sfu.asked = performance.now()
+      send({ t: 'sfu', room: want })
+    }
+  }
+  /* no ticket within 8 s (a dropped message): ask again */
+  setInterval(() => {
+    if (sfu.room && !sfu.lk && sfu.asked && performance.now() - sfu.asked > 8000) {
+      sfu.asked = performance.now()
+      send({ t: 'sfu', room: sfu.room })
+    }
+  }, 2000)
+  async function sfuTicket(m) {
+    if (!m || m.room !== sfu.room || sfu.lk) return
+    if (m.off || !m.token) {
+      sfu.bad.set(m.room, performance.now())
+      sfu.room = null
+      return
+    } /* off or not my room: mesh, ask again in a minute */
+    let L
+    try {
+      L = await loadLk()
+    } catch {
+      sfu.bad.set(m.room, performance.now())
+      sfu.room = null
+      return
+    }
+    if (m.room !== sfu.room || sfu.lk) return
+    const room = new L.Room({
+      adaptiveStream: false,
+      dynacast: true,
+      disconnectOnPageLeave: false,
+      stopLocalTrackOnUnpublish: false,
+      publishDefaults: {
+        simulcast: true,
+        videoSimulcastLayers: [L.VideoPresets.h180],
+        videoEncoding: { maxBitrate: 450000, maxFramerate: 15 },
+        screenShareEncoding: { maxBitrate: 1500000, maxFramerate: 12 },
+        screenShareSimulcastLayers: [],
+        dtx: true,
+        red: false,
+        audioPreset: { maxBitrate: 40000 },
+      },
+    })
+    sfu.lk = room
+    sfu.live = ''
+    const E = L.RoomEvent
+    room.on(E.TrackSubscribed, (track, pub, part) => sfuTrack(room, part, track, pub, true))
+    room.on(E.TrackUnsubscribed, (track, pub, part) => sfuTrack(room, part, track, pub, false))
+    room.on(E.ParticipantConnected, () => syncPeers())
+    room.on(E.ParticipantDisconnected, part => {
+      if (sfu.lk !== room) return
+      const id = +part.identity
+      sfu.tracks.delete(id)
+      const pr = pcs.get(id)
+      if (pr && pr.sfu) closePeer(id, false)
+      syncPeers()
+    })
+    room.on(E.Disconnected, () => {
+      if (sfu.lk !== room) return
+      sfuDrop()
+    }) /* LiveKit already retried: the next sync joins again or goes back to mesh */
+    try {
+      await room.connect(
+        m.url ||
+          (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + basePath + '/sfu',
+        m.token,
+        { autoSubscribe: true, rtcConfig: { iceServers } }
+      )
+    } catch (err) {
+      console.warn('sfu connect', err)
+      if (sfu.lk === room) {
+        sfu.bad.set(m.room, performance.now())
+        sfuDrop()
+      }
+      try {
+        room.disconnect(false)
+      } catch {}
+      return
+    }
+    if (sfu.lk !== room) {
+      try {
+        room.disconnect(false)
+      } catch {}
+      return
+    }
+    sfu.live = m.room
+    sfuPublish()
+    syncPeers()
+    ui()
+  }
+  /* one remote person's track arrived or went: kept per person, so their peer can be rebuilt at any time */
+  function sfuTrack(room, part, track, pub, on) {
+    if (sfu.lk !== room || !lkLib) return
+    const id = +part.identity
+    if (!Number.isFinite(id) || id === myId) return
+    const mt = track.mediaStreamTrack,
+      src =
+        pub.source === lkLib.Track.Source.ScreenShare
+          ? 'screen'
+          : track.kind === 'audio'
+            ? 'audio'
+            : 'video'
+    const t = sfu.tracks.get(id) || {}
+    if (on) t[src] = mt
+    else if (t[src] === mt) delete t[src]
+    sfu.tracks.set(id, t)
+    if (on && src === 'video' && myMeeting().length > 8) {
+      try {
+        pub.setVideoQuality(lkLib.VideoQuality.LOW)
+      } catch {}
+    } /* many tiles: the small camera layer */
+    sfuPeer(id, true)
+  }
+  /* the stand-in peer for someone reached through the SFU: no RTCPeerConnection of mine, the same shape as a mesh peer */
+  function sfuPeer(id, fresh) {
+    let peer = pcs.get(id)
+    if (peer && !peer.sfu) {
+      closePeer(id, false)
+      peer = null
+    }
+    if (!peer) {
+      const pc = {
+        connectionState: 'connected',
+        signalingState: 'stable',
+        getTransceivers: () => [],
+        close() {},
+        restartIce() {},
+        addIceCandidate: () => Promise.resolve(),
+        setRemoteDescription: () => Promise.resolve(),
+      }
+      peer = {
+        pc,
+        sfu: true,
+        stream: new MediaStream(),
+        cands: [],
+        remote: true,
+        up: true,
+        t0: performance.now(),
+      }
+      pcs.set(id, peer)
+      peer.audio = document.createElement('audio')
+      peer.audio.autoplay = true
+      peer.audio.setAttribute('playsinline', '')
+      peer.audio.playsInline = true
+      peer.audio.volume = volFor(id)
+      ;($('voices') || document.body).appendChild(peer.audio)
+      fresh = true
+    }
+    if (!fresh) return peer
+    const t = sfu.tracks.get(id) || {},
+      want = [t.audio, t.video].filter(Boolean)
+    peer.stream.getTracks().forEach(x => {
+      if (!want.includes(x)) peer.stream.removeTrack(x)
+    })
+    want.forEach(x => {
+      if (!peer.stream.getTracks().includes(x)) peer.stream.addTrack(x)
+    })
+    peer.screen = t.screen
+      ? peer.screen && peer.screen.getVideoTracks()[0] === t.screen
+        ? peer.screen
+        : new MediaStream([t.screen])
+      : null
+    peer.audio.srcObject = null
+    peer.audio.srcObject = peer.stream
+    peer.audio.play().catch(() => {})
+    if (t.audio && !PHONE) meter(id, t.audio)
+    else if (!t.audio) unmeter(id)
+    ui()
+    return peer
+  }
+  /* what this page sends into the SFU call follows media.audio / video / screen; one change at a time */
+  function sfuPublish() {
+    const room = sfu.lk
+    if (!room || !sfu.live || !lkLib) return
+    sfu.chain = sfu.chain
+      .then(async () => {
+        const S = lkLib.Track.Source,
+          lp = room.localParticipant
+        for (const [k, src] of [
+          ['audio', S.Microphone],
+          ['video', S.Camera],
+          ['screen', S.ScreenShare],
+        ]) {
+          if (sfu.lk !== room) return
+          const want = media[k] || null,
+            had = sfu.pubs[k] || null
+          if (want === had) continue
+          if (had) {
+            try {
+              await lp.unpublishTrack(had, false)
+            } catch {}
+            delete sfu.pubs[k]
+          }
+          if (want && want.readyState === 'live') {
+            try {
+              await lp.publishTrack(want, {
+                source: src,
+                name: k,
+                ...(k === 'audio' && inTableCall()
+                  ? { audioPreset: { maxBitrate: audioCap() } }
+                  : {}),
+              }) /* game voice: players 32 kbps, talking fans 24 kbps */
+              sfu.pubs[k] = want
+            } catch (err) {
+              console.warn('sfu publish', k, err)
+            }
+          }
+        }
+      })
+      .catch(() => {})
+  }
+  /* leave the SFU call; the next sync goes back to mesh (or joins the next SFU call) */
+  function sfuDrop() {
+    const room = sfu.lk
+    sfu.lk = null
+    sfu.live = ''
+    sfu.room = null
+    sfu.pubs = {}
+    sfu.tracks.clear()
+    ;[...pcs].forEach(([id, pr]) => {
+      if (pr.sfu) closePeer(id, false)
+    })
+    if (room) {
+      try {
+        room.disconnect(false)
+      } catch {}
+    }
+    ui()
+  }
+  const sfuLeave = () => sfuDrop()
+  /* Leaving an SFU call must never cost me my own mic or camera (LiveKit stops local tracks on disconnect unless told not to).
+     Safety net: a mic or camera that ended while its button is still on is opened again and sent on every call. */
+  const healing = {}
+  setInterval(async () => {
+    for (const k of ['audio', 'video']) {
+      const t = media[k]
+      if (!t || t.readyState !== 'ended' || healing[k]) continue
+      healing[k] = true
+      try {
+        if (k === 'audio') {
+          unboost()
+          media.audio = await openMic()
+          meter(myId, media.audio)
+        } else media.video = await openCam()
+        setSenderTrack(k, media[k])
+      } catch {
+        media[k] = null
+        setSenderTrack(k, null)
+        send({ t: 'profile', mic: !!media.audio, cam: !!media.video })
+        renderUI()
+      }
+      healing[k] = false
+    }
+  }, 1000)
 
   // ---- phone meeting view -------------------------------------------------------------
   // No map on a phone: a list of my meetings and rooms with a call in them, each with Join, and a call screen.
@@ -6530,8 +6883,16 @@
           id,
           name: players.get(id)?.name,
           state: p.pc.connectionState,
+          sfu: !!p.sfu,
           ms: Math.round(performance.now() - p.t0),
         })),
+      sfu: () => ({
+        room: sfu.room,
+        live: sfu.live,
+        active: sfuActive(),
+        remotes: sfu.lk ? [...sfu.lk.remoteParticipants.keys()] : [],
+        pubs: Object.keys(sfu.pubs),
+      }),
       room: () => myRoom,
       who: () =>
         [...players.values()].map(q => ({

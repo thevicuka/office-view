@@ -34,6 +34,7 @@ import {
 } from '@/lib/ics'
 import { isOwner as isOfficeOwner } from '@/lib/owners'
 import { jsonFile, readJson, writeJsonAtomic } from '@/lib/store'
+import { sfuInfo, sfuRoomOf, sfuToken, type SfuConfig } from '@/lib/sfu'
 import { ACTIVE_MS, type Mark, type Seen } from '@/lib/activity'
 import type {
   Account,
@@ -132,6 +133,8 @@ export const createOffice = (
     publicUrl?: string
     /** Signs the .ics links in emails. Unset: a random key, so links in emails end at a restart. */
     calKey?: string
+    /** Server-relayed calls for big groups (src/lib/sfu.ts). Unset: every call is peer to peer. */
+    sfu?: SfuConfig
   } = {}
 ) => {
   const publicUrl = (opts.publicUrl ?? 'http://localhost').replace(/\/+$/, '')
@@ -216,7 +219,7 @@ export const createOffice = (
   const testPlayers = new WeakSet<Player>()
   /** Last time each person used the Office (moved, typed, clicked, chatted...), for the Activity page. */
   const lastAct = new Map<number, number>()
-  const PASSIVE = new Set<string>(['signal', 'vis', 'micinfo', 'mpeople', 'chathist', 'bye'])
+  const PASSIVE = new Set<string>(['signal', 'sfu', 'vis', 'micinfo', 'mpeople', 'chathist', 'bye'])
   const players = new Map<number, Player>()
   const sockets = new Map<number, WebSocket>()
   /**
@@ -929,6 +932,7 @@ export const createOffice = (
       decor: canDecorate(me),
       mute: canRecord(me),
       pushOn: !!push?.has(me.oid),
+      sfu: opts.sfu ? sfuInfo(opts.sfu) : { on: false, min: 0 },
       ...(companion ? { companion: true } : {}),
     })
     send(ws, { t: 'meetings', meetings: meetings.visible() })
@@ -2413,6 +2417,19 @@ export const createOffice = (
           chatFile.save()
         }
         toRoom(room, { t: 'chat', ...msg })
+        return
+      }
+      case 'sfu': {
+        // A ticket into the server-relayed call of the room this person stands in (calls of 5+ people).
+        const call = typeof m.room === 'string' ? m.room : ''
+        const here = roomAt(me.x, me.y) ?? 'open'
+        const sfu = opts.sfu
+        if (!sfu?.on || !call || sfuRoomOf(call) !== here) {
+          send(ws, { t: 'sfu', room: call, off: true })
+          return
+        }
+        const token = sfuToken(sfu, String(me.id), me.name || 'Guest', call, now())
+        send(ws, { t: 'sfu', room: call, url: sfu.url, token })
         return
       }
       case 'chathist': {

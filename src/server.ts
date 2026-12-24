@@ -21,6 +21,7 @@ import { cleanSubscription, createPush } from '@/lib/push'
 import { createMailer, loadMailConfig } from '@/lib/mail'
 import { recordingRoutes } from '@/lib/rec-http'
 import { getIce } from '@/lib/ice'
+import { loadSfuConfig } from '@/lib/sfu'
 import { createLinkPreview } from '@/lib/linkpreview'
 import { accountOid, createOffice } from '@/lib/office'
 import { slackRoutes } from '@/lib/slack-admin'
@@ -87,6 +88,7 @@ const office = createOffice(map, config, accounts, claimNames, drive, {
   // calendar invites name this as the meeting's place and link; unset: this server on localhost
   publicUrl: process.env.OFFICE_PUBLIC_URL?.trim() || `http://localhost:${config.port}${base}`,
   calKey: authConfig.sessionSecret ? `cal:${authConfig.sessionSecret}` : undefined,
+  sfu: loadSfuConfig(),
 })
 const recHttp = recordingRoutes({ office, drive, basePath: base })
 // Who is in the Office each minute, for the admin Activity page (/admin/activity).
@@ -383,6 +385,12 @@ setInterval(
 // from forging Fly-Client-IP (see TRUST_FLY_CLIENT_IP).
 const host = config.host || '0.0.0.0'
 server.listen(Number(config.port), host, () => {
+  const sfu = loadSfuConfig()
+  console.log(
+    sfu.on
+      ? `calls: ${sfu.min}+ people go through the SFU (${sfu.url || '<page host>/sfu'}), smaller calls are peer to peer`
+      : 'calls: all peer to peer (OFFICE_SFU off)'
+  )
   getIce(turn).then(i =>
     console.log(
       `Office View on http://${host === '0.0.0.0' ? 'localhost' : host}:${config.port}${base}  (${config.appName}; calls: ${i.length > 1 ? 'STUN + TURN relay' : 'STUN only; add TURN for calls across networks, see README'})`
