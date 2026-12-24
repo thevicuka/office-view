@@ -84,23 +84,26 @@ const setup = async () => {
   const office = makeOffice()
   const a = connect(office)
   const b = connect(office)
+  await walkNear([a, b])
+  return { office, a, b }
+}
+const walkNear = async (people: ReturnType<typeof connect>[], to = NEAR) => {
   // moves are rate-limited by wall-clock time, so pause between hops
-  for (const c of [a, b]) {
+  for (const c of people) {
     const me = (
       c.ws.got.find(m => m.t === 'welcome') as Extract<ServerMessage, { t: 'welcome' }>
     ).players.find(q => q.id === c.id)!
     let { x, y } = me
     for (let i = 0; i < 400; i++) {
-      const d = Math.hypot(NEAR.x - x, NEAR.y - y)
+      const d = Math.hypot(to.x - x, to.y - y)
       if (d < 1) break
       const k = Math.min(1, 40 / d)
-      x += (NEAR.x - x) * k
-      y += (NEAR.y - y) * k
+      x += (to.x - x) * k
+      y += (to.y - y) * k
       c.move({ x, y })
       await sleep(0)
     }
   }
-  return { office, a, b }
 }
 
 test('speed check allows the walk-in used by these tests', async () => {
@@ -393,4 +396,45 @@ test('a watcher cannot pick the level', async () => {
   expect(a.state()?.level).toBe('easy')
   a.say({ t: 'gclose' })
   b.say({ t: 'gclose' })
+})
+
+test('game voice: the call opens once someone takes a paddle, and the crowd gets at most 4 talkers', async () => {
+  const { office, a, b } = await setup()
+  const crowd = Array.from({ length: 6 }, () => connect(office))
+  await walkNear(crowd, { x: (table.x + 3) * T, y: (table.y - 1) * T }) // the crowd stands along the far side, inside the Café
+  const last = (c: ReturnType<typeof connect>) =>
+    c.ws.got.filter(m => m.t === 'tablestatus' && m.game === 'pingpong').at(-1) as
+      Extract<ServerMessage, { t: 'tablestatus' }> | undefined
+  a.say({ t: 'gopen', game: 'pingpong' })
+  a.say({ t: 'gjoin' })
+  // one person seated, no match yet: not "playing" on the map, but the voice call is open (like the race lobby)
+  expect(last(crowd[0])?.playing).toBe(false)
+  expect(last(crowd[0])?.voice).toBe(true)
+  expect(last(crowd[0])?.ids).toEqual([a.id])
+  // players always may talk; four of the crowd may, the fifth is told it is full and stays muted
+  a.say({ t: 'profile', mic: true })
+  expect(a.ws.got.some(m => m.t === 'talkfull')).toBe(false)
+  crowd.slice(0, 4).forEach(c => c.say({ t: 'profile', mic: true }))
+  crowd.slice(0, 4).forEach(c => expect(c.ws.got.some(m => m.t === 'talkfull')).toBe(false))
+  crowd[4].say({ t: 'profile', mic: true })
+  expect(crowd[4].ws.got.some(m => m.t === 'talkfull')).toBe(true)
+  const micOf = (c: ReturnType<typeof connect>, who: number) =>
+    (
+      c.ws.got.filter(
+        m => m.t === 'profile' && (m as { player: { id: number } }).player.id === who
+      ) as { player: { mic?: boolean } }[]
+    ).at(-1)?.player.mic
+  expect(micOf(b, crowd[4].id)).toBe(false)
+  // one talker mutes: the next one gets in
+  crowd[0].say({ t: 'profile', mic: false })
+  crowd[5].say({ t: 'profile', mic: true })
+  expect(crowd[5].ws.got.some(m => m.t === 'talkfull')).toBe(false)
+  expect(micOf(b, crowd[5].id)).toBe(true)
+  // the table empties: the call closes and anyone may switch their mic on again
+  a.say({ t: 'gclose' })
+  expect(last(crowd[0])?.voice).toBe(false)
+  crowd[4].ws.got.length = 0
+  crowd[4].say({ t: 'profile', mic: true })
+  expect(crowd[4].ws.got.some(m => m.t === 'talkfull')).toBe(false)
+  ;[b, ...crowd].forEach(c => c.ws.close())
 })

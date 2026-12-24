@@ -79,14 +79,19 @@ import {
   chatGraceFromEnv,
   GAME_OPEN_TILES,
   GAME_STAY_TILES,
+  GAME_TALKERS,
   GAME_TICK_MS,
+  GAME_ZONE_TILES,
   GO_WINDOW_MS,
   GRACE_MS,
   graceFromEnv,
   LIVE_MAX_AGE_MS,
   MEET_IN,
   MEET_OUT,
+  msFromEnv,
   PARK_MS,
+  PHONE_ASK_MS,
+  PHONE_IDLE_MS,
   RECONNECT_WINDOW,
   RING_DWELL_MS,
   PUSH_REPEAT_MS,
@@ -120,6 +125,10 @@ export const createOffice = (
     graceMs?: number
     /** Overrides CHAT_GRACE_MS (tests). */
     chatGraceMs?: number
+    /** Overrides PHONE_IDLE_MS (tests). */
+    phoneIdleMs?: number
+    /** Overrides PHONE_ASK_MS (tests). */
+    phoneAskMs?: number
     /** Where people open the Office (https://host/base), for calendar invites and their links. */
     publicUrl?: string
     /** Signs the .ics links in emails. Unset: a random key, so links in emails end at a restart. */
@@ -401,7 +410,16 @@ export const createOffice = (
     const t = tables.get(game)
     if (t?.mod.status) return { t: 'tablestatus', game, ...t.mod.status(t.state) }
     const playing = st.phase !== 'waiting' && st.seats[0] !== null && st.seats[1] !== null
-    return { t: 'tablestatus', game, playing, names: playing ? [st.names[0], st.names[1]] : null }
+    // the voice call opens as soon as a person takes a paddle (against a person or the computer), like the race lobby
+    const ids = st.seats.filter((id): id is number => id !== null && id > 0)
+    return {
+      t: 'tablestatus',
+      game,
+      playing,
+      names: playing ? [st.names[0], st.names[1]] : null,
+      voice: ids.length > 0,
+      ids,
+    }
   }
   const publishStatus = (game: string, st: GameState) => {
     const msg = statusOf(game, st)
@@ -424,6 +442,31 @@ export const createOffice = (
   const leaveAllGames = (id: number) => [...tables.keys()].forEach(g => closeGame(id, g))
   const watching = (id: number): string | undefined =>
     [...tables].find(([, t]) => t.watchers.has(id))?.[0]
+  /** Game voice: while a table's call is open, the crowd around it (same room, within its zone) joins as
+   * listeners. A listener sends nothing; at most GAME_TALKERS of them may switch their mic on at once, so a
+   * 20-person crowd stays a few voices instead of a 20-way call. Players always may talk. */
+  const talkRoom = (p: Player): { game: string; n: number } | null => {
+    // players of any game talk freely: with both games on, the two crowds can be one call
+    const open = [...tables].map(([game, t]) => ({
+      game,
+      st: statusOf(game, t.mod.snapshot(t.state)) as Extract<ServerMessage, { t: 'tablestatus' }>,
+    }))
+    const seated = new Set(open.flatMap(o => (o.st.voice ? o.st.ids || [] : [])))
+    if (seated.has(p.id)) return null
+    for (const { game, st } of open) {
+      if (!st.voice) continue
+      const o = tableBox(game)
+      if (!o) continue
+      const room = roomAt((o.x + o.w / 2) * tile, (o.y + o.h / 2) * tile)
+      const inZone = (q: Player) => roomAt(q.x, q.y) === room && tilesFrom(q, o) < GAME_ZONE_TILES
+      if (!inZone(p)) continue
+      const n = [...players.values()].filter(
+        q => q.id !== p.id && q.mic && !seated.has(q.id) && inZone(q)
+      ).length
+      return { game, n }
+    }
+    return null
+  }
 
   const isAdmin = (p: Player): boolean => {
     const account = accounts.findById(accountIds.get(p) ?? 0)
@@ -2083,7 +2126,10 @@ export const createOffice = (
   }
 
   const handle = (ws: WebSocket, me: Player, m: ClientMessage): void => {
-    if (!PASSIVE.has(m.t)) lastAct.set(me.id, now())
+    if (!PASSIVE.has(m.t)) {
+      lastAct.set(me.id, now())
+      if (me.phone && sockets.get(me.id) === ws) phoneActive(me)
+    }
     if (companions.get(me.id) === ws) {
       // the phone open alongside this person's desktop: alerts, chat, status and waves; a call moves to it
       if (m.t === 'vis') {
@@ -2298,7 +2344,12 @@ export const createOffice = (
           me.sit = s
         }
         if (m.status !== undefined) me.status = clip(m.status, 40)
-        if (m.mic !== undefined) me.mic = !!m.mic
+        if (m.mic === true && !me.mic) {
+          const crowd = talkRoom(me)
+          if (crowd && crowd.n >= GAME_TALKERS)
+            send(ws, { t: 'talkfull', game: crowd.game, n: crowd.n })
+          else me.mic = true
+        } else if (m.mic !== undefined) me.mic = !!m.mic
         if (m.cam !== undefined) me.cam = !!m.cam
         if (m.scr !== undefined) me.scr = !!m.scr
         if (m.pcall === false && me.phone)
@@ -2677,6 +2728,7 @@ export const createOffice = (
           const p = joinPlayer(ws, m, account)
           wsPlayer.set(ws, p)
           lastAct.set(p.id, now())
+          if (p.phone) phoneActive(p) // opening the Office again counts as being here
         }
         return
       }
@@ -2757,6 +2809,70 @@ export const createOffice = (
     })
   const heldTimer = setInterval(tickHeld, 1000)
   heldTimer.unref?.()
+
+  // ---- "Still in the office?" (phones only) ---------------------------------------------------
+  // A phone left on a desk or asleep in a pocket kept its avatar in the office for hours. After PHONE_IDLE_MS with
+  // no tap, no typing, no call and no audio, the phone is asked once (on screen with a ping, and a push alert when
+  // the Office is not in front of them). No answer within PHONE_ASK_MS: they leave the Office.
+  const phoneIdleMs = opts.phoneIdleMs ?? msFromEnv('OFFICE_PHONE_IDLE_MS', PHONE_IDLE_MS)
+  const phoneAskMs = opts.phoneAskMs ?? msFromEnv('OFFICE_PHONE_ASK_MS', PHONE_ASK_MS)
+  /** Phone person id -> the last time they did something. */
+  const phoneSeen = new Map<number, number>()
+  /** Phones asked "Still in the office?": id -> when they leave unless they answer. */
+  const asked = new Map<number, number>()
+  const phoneActive = (p: Player) => {
+    phoneSeen.set(p.id, now())
+    if (asked.delete(p.id)) send(sockets.get(p.id), { t: 'stillok' })
+  }
+  const idleOut = (p: Player) => {
+    asked.delete(p.id)
+    phoneSeen.delete(p.id)
+    console.log(`phone idle out ${p.oid}`)
+    if (parked.has(p.id)) {
+      remember(p)
+      positionsFile.save()
+      return unpark(p.id)
+    }
+    const ws = sockets.get(p.id)
+    leaving.add(p)
+    dropPlayer(p) // off the map now; the socket's close below finds them gone
+    send(ws, { t: 'idleout' })
+    ws?.close(4001)
+  }
+  const tickIdle = () => {
+    if (!phoneIdleMs) return
+    const t = now()
+    for (const p of players.values()) {
+      if (!p.phone || !(sockets.has(p.id) || parked.has(p.id))) {
+        phoneSeen.delete(p.id)
+        asked.delete(p.id)
+        continue
+      }
+      if (sockets.has(p.id) && p.pcall) {
+        phoneActive(p) // never interrupt a call
+        continue
+      }
+      const due = asked.get(p.id)
+      if (due !== undefined) {
+        if (t >= due) idleOut(p)
+        continue
+      }
+      if (!phoneSeen.has(p.id)) phoneSeen.set(p.id, t)
+      if (t - (phoneSeen.get(p.id) ?? t) < phoneIdleMs) continue
+      asked.set(p.id, t + phoneAskMs)
+      send(sockets.get(p.id), { t: 'stillhere', ms: phoneAskMs })
+      if (phoneAway(p)) {
+        const mins = Math.max(1, Math.round(phoneAskMs / 60000))
+        pushTo(p.oid, {
+          title: 'Still in the office?',
+          body: `Tap to stay. Otherwise you leave the Office in ${mins} minute${mins === 1 ? '' : 's'}.`,
+          tag: 'stillhere',
+        })
+      }
+    }
+  }
+  const idleTimer = setInterval(tickIdle, 5000)
+  idleTimer.unref?.()
 
   // A restart within LIVE_MAX_AGE_MS of the last stop: everyone who was online is held again with their own id,
   // so their pages resume (same id, calls kept) instead of leaving and joining.
@@ -2898,6 +3014,8 @@ export const createOffice = (
     tickChat,
     /** Ends graces that ran out now (tests; the server runs it every second). */
     tickHeld,
+    /** Asks idle phones "Still in the office?" and walks out the ones that did not answer (tests; the server runs it every 5 s). */
+    tickIdle,
     /** True when this account may register phone alerts for that public id (its own, or its ?as= test identity online). */
     ownsOid: (account: Account, oid: string) =>
       accountOid(account) === oid ||

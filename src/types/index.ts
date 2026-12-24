@@ -513,6 +513,12 @@ export type ServerMessage =
   | { t: 'left'; id: number }
   /** `by: 'phone'`: the same account picked up a call on its phone, so this desktop let go. */
   | { t: 'replaced'; by?: 'phone' }
+  /** To a phone idle for OFFICE_PHONE_IDLE_MS: "Still in the office?" It leaves the Office unless it answers within `ms`. */
+  | { t: 'stillhere'; ms: number }
+  /** To a phone: it answered "Still in the office?" (or did anything), so the prompt closes. */
+  | { t: 'stillok' }
+  /** To a phone that did not answer "Still in the office?": it left the Office; opening it again rejoins. */
+  | { t: 'idleout' }
   /** To a phone: a desktop of the same account opened, so the avatar is the desktop's and this phone only gets alerts. */
   | { t: 'companion' }
   /** To a phone: the desktop of the same account closed (or handed over), so this phone is the person again. */
@@ -569,7 +575,18 @@ export type ServerMessage =
   | { t: 'rec'; rooms: Record<string, { by: string; at: number }>; on?: boolean; can?: boolean }
   | { t: 'recgo'; room: string; part: string; key: string; at: number }
   | { t: 'recend'; part: string }
-  | { t: 'tablestatus'; game: string; playing: boolean; names: string[] | null }
+  | {
+      t: 'tablestatus'
+      game: string
+      playing: boolean
+      names: string[] | null
+      /** The table's voice call is open (someone is seated, or a race lobby is gathering). */
+      voice?: boolean
+      /** Seated people (not the computer): they talk freely, everyone else around the table joins as a listener. */
+      ids?: number[] | null
+    }
+  /** Your mic stayed off: this many people around the game are already talking. */
+  | { t: 'talkfull'; game: string; n: number }
   /** Every scheduled meeting from a day back onwards (sent on join and on any change). */
   | { t: 'meetings'; meetings: Meeting[] }
   /** Reminder, start (with this person's seat and walk order) or end of a meeting they are in. */

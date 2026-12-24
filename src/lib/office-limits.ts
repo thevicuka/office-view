@@ -3,6 +3,10 @@
 export const GAME_TICK_MS = 33 // ~30 Hz, only while a match is running
 export const GAME_OPEN_TILES = 2 // to open a table or take a seat you have to be standing right by it
 export const GAME_STAY_TILES = 4 // a watcher keeps the panel while in the room or this close
+/** Around a game, people other than the players may talk this many at a time; the rest listen. */
+export const GAME_TALKERS = 4
+/** Tiles from a table's edge that still count as its crowd (the client's zone OUT distance, 6 for table tennis). */
+export const GAME_ZONE_TILES = 6
 /** A private office (Office 1, Office 2) belongs to whoever claims its desk. */
 export const ROOM_DESK: Readonly<Record<string, string>> = {
   office1: 'f1',
@@ -32,6 +36,18 @@ export const graceFromEnv = (): number => {
   const raw = process.env.OFFICE_GRACE_MS?.trim()
   const v = Number(raw)
   return raw && Number.isFinite(v) && v >= 0 ? v : GRACE_MS
+}
+/**
+ * A phone with no activity this long (no tap or typing, not in a call, no audio playing) is asked "Still in the
+ * office?" (15 minutes; OFFICE_PHONE_IDLE_MS overrides it, 0 turns the check off). Laptops are never asked.
+ */
+export const PHONE_IDLE_MS = 15 * 60 * 1000
+/** How long a phone has to answer "Still in the office?" before it leaves the Office (2 minutes; OFFICE_PHONE_ASK_MS). */
+export const PHONE_ASK_MS = 2 * 60 * 1000
+export const msFromEnv = (name: string, fallback: number): number => {
+  const raw = process.env[name]?.trim()
+  const v = Number(raw)
+  return raw && Number.isFinite(v) && v >= 0 ? v : fallback
 }
 /** People online when the server stopped are held again on start if it stopped less than this long ago. */
 export const LIVE_MAX_AGE_MS = 2 * 60 * 1000
